@@ -3314,7 +3314,7 @@ function openTheme(){
     this.classList.add("on");
   };
 }
-var VERSION = "22";
+var VERSION = "23";
 function openSettings(){
   var H = function(t){ return '<b class="sgh">' + t + '</b>'; };
   var seg = function(key, opts){
@@ -3552,6 +3552,17 @@ function boot(){
     deal("klondike", levelPref, true);
   }
   welcome(!!g);
+  /* A link can carry a record in after the # (it never leaves the phone - that
+     part of an address is not sent to the server). Opened once, it is merged
+     like any pasted record and then wiped from the address. */
+  try{
+    var hm = /^#r=(CR1\.[A-Za-z0-9+\/=_-]+)$/.exec(location.hash || "");
+    if(hm){
+      var hr = loadRecordCode(hm[1]);
+      window.history.replaceState(null, "", location.pathname + location.search);
+      if(hr.ok){ updateUI(); flash("Your record is here: " + hr.note); }
+    }
+  }catch(e){}
   initCloud();
   try{
     if(window.claude && window.claude.hot && window.claude.hot.snapshot){
