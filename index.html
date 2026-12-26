@@ -94,7 +94,7 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
 .tab{
   border:0;background:transparent;color:var(--dim);font-size:12px;font-weight:600;
   letter-spacing:.04em;text-transform:uppercase;padding:5px 11px;border-radius:999px;cursor:pointer;
-  min-height:36px;
+  min-height:44px;
 }
 .tab[aria-selected="true"]{background:var(--brass);color:#1b1503}
 .spacer{flex:1}
@@ -230,6 +230,13 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
     inset 0 0 0 calc(var(--cw)*.055) #fff, inset 0 0 0 calc(var(--cw)*.07) var(--bk2);
 }
 :root[data-felt="green"] .card .back{--bk:#1f4fa8; --bk2:#17408c}
+:root[data-back="red"] .card .back{--bk:#b01e28; --bk2:#7c1219}
+:root[data-back="blue"] .card .back{--bk:#1f4fa8; --bk2:#17408c}
+:root[data-back="green"] .card .back{--bk:#1d6b45; --bk2:#124a2f}
+:root[data-back="black"] .card .back{--bk:#23262b; --bk2:#0c0d10}
+:root[data-back="wine"] .card .back{--bk:#6d1f3c; --bk2:#4a1228}
+:root[data-deck="four"] .eface.s2{color:#1556b0}
+:root[data-deck="four"] .eface.s3{color:#17722f}
 .card:not(.down) .back{display:none}
 .card.hint-src .face,.card.target .face{
   box-shadow:0 0 0 3px var(--brass), 0 0 0 6px rgba(240,201,74,.35), 0 8px 20px rgba(0,0,0,.45);
@@ -310,6 +317,18 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
   background:rgba(7,18,15,.94);border:1px solid var(--line);border-radius:999px;
   padding:8px 15px;font-size:11.5px;color:var(--text);max-width:88%;text-align:center;
   box-shadow:0 8px 22px rgba(0,0,0,.5);z-index:7000;pointer-events:none}
+
+#coach{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:min(94%,520px);z-index:6900;
+  background:rgba(7,18,15,.96);border:1px solid var(--brass);border-radius:14px;padding:10px 12px;
+  box-shadow:0 10px 26px rgba(0,0,0,.55);color:var(--text)}
+#coach p{margin:0 0 8px;font-size:14px;line-height:1.35}
+#coach .crow{display:flex;align-items:center;gap:8px}
+#coach .cstep{flex:1;font-size:11px;color:var(--dim);letter-spacing:.04em}
+#coach .btn{min-height:44px}
+.boardwrap:has(#coach) .toast{bottom:auto;top:10px}
+.coach-glow{outline:3px solid #ffd45c;outline-offset:1px;box-shadow:0 0 16px 6px rgba(255,212,92,.85)!important;animation:coachPulse 1.1s ease-in-out infinite}
+@keyframes coachPulse{50%{outline-color:#fff3c4;box-shadow:0 0 22px 10px rgba(255,212,92,.55)}}
+@media (prefers-reduced-motion:reduce){.coach-glow{animation:none}}
 
 /* ---------- overlays ---------- */
 .sheet{position:absolute;inset:0;background:rgba(4,12,10,.72);backdrop-filter:blur(3px);
@@ -393,7 +412,7 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
   .wordmark{font-size:15px}
   /* 26px tabs were the smallest target on the screen, sitting exactly where a
      thumb lands. The bar grows by a few pixels; the board barely notices. */
-  .tab{padding:7px 8px;font-size:11px;min-height:40px}
+  .tab{padding:7px 8px;font-size:11px;min-height:44px}
   .btn{padding:9px 8px;font-size:11.5px;min-height:44px}
   .acts{gap:4px}
   .icon-btn{width:44px;height:44px}
@@ -414,7 +433,7 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
   #app{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto}
   .topbar{grid-column:1 / -1;padding:3px 12px;padding-left:calc(12px + env(safe-area-inset-left, 0px));
     padding-right:calc(12px + env(safe-area-inset-right, 0px))}
-  .tab{min-height:36px} .btn{min-height:36px;padding-top:6px;padding-bottom:6px}
+  .tab{min-height:44px} .btn{min-height:36px;padding-top:6px;padding-bottom:6px}
   .icon-btn{width:40px;height:36px}
   .boardwrap{grid-column:1;grid-row:2;padding:7px 10px 3px;padding-left:calc(12px + env(safe-area-inset-left, 0px))}
   .rail{grid-column:1;grid-row:3;padding:3px 12px;padding-left:calc(12px + env(safe-area-inset-left, 0px));flex-wrap:nowrap}
@@ -682,6 +701,10 @@ function shuffled(seed){
    has to be the same hand, under the same rules, all day. */
 function dealRules(variant, level, daily){
   var L = lvOf(level), r = { draw:L.draw, redeals:L.redeals, jokers:L.jokers, scoring:"room" };
+  /* Jokers are the player's choice now, not the level's: two a hand or none,
+     on any level of either game. The daily deal keeps the level's own rule so
+     that it is the same hand for everyone. */
+  if(!daily) r.jokers = prefs.jokers ? 2 : 0;
   if(daily || variant !== "klondike") return r;
   if(prefs.draw === 1 || prefs.draw === 3) r.draw = prefs.draw;
   if(prefs.scoring === "classic" || prefs.scoring === "vegas"){ r.scoring = prefs.scoring; r.jokers = 0; }
@@ -723,13 +746,17 @@ function newGame(variant, level, seed, opts){
   level = LEVELS[level] ? level : (S ? S.level : levelPref);
   seed = seed || newSeed();
   opts = opts || {};
-  var d = buildDeal(variant, level, seed, dealRules(variant, level, !!opts.daily));
+  var rules = dealRules(variant, level, !!opts.daily);
+  if(opts.guided) rules = { draw:1, redeals:Infinity, jokers:2, scoring:"room" };
+  if(!opts.guided && coach) stopCoach();
+  var d = buildDeal(variant, level, seed, rules);
   S = { v:GSCHEMA, variant:variant, level:level, draw:d.draw, seed:seed,
         scoring:d.scoring, pts:d.scoring === "vegas" ? -52 : 0,
         piles:d.piles, up:d.up, moves:0, redeals:0, redealsLeft:d.redealsLeft,
         done:false, counted:false, jokerAs:{ 52:-1, 53:-1 }, assisted:false,
         jokersUsed:0, hintsUsed:0, verified:!!opts.verified,
         daily:!!opts.daily, dailyKey:opts.daily ? (opts.dailyKey || dayKey()) : 0 };
+  if(opts.guided) S.guided = true;
   deadShown = false; stuckShown = false; stallTold = false; jokerMode = false;
   history = []; hintList = null; lastMove = null; autoRunning = false;
   elapsed = 0; ticking = false; stopTimer();
@@ -750,6 +777,7 @@ function pushHistory(){
 function undo(){
   if(!history.length || autoRunning) return;
   var h = history.pop();
+  sfx("undo");
   S.piles = h.piles; S.up = h.up; S.moves = h.moves; S.redeals = h.redeals;
   if(h.redealsLeft !== undefined) S.redealsLeft = h.redealsLeft;
   if(h.jokerAs){ S.jokerAs = { 52:h.jokerAs[52], 53:h.jokerAs[53] }; S.assisted = !!h.assisted; }
@@ -863,6 +891,8 @@ function doMove(from, idx, to){
   for(i=0;i<cards.length;i++) S.piles[to].push(cards[i]);
   var turned = from.charAt(0) === "t" && p.length && !S.up[p[p.length-1]];
   if(turned) S.up[p[p.length-1]] = 1;
+  if(to.charAt(0) === "f") sfx("home", S.piles[to].length); else sfx("move");
+  if(coach) coach.cm = (coach.cm || 0) + 1;
   scoreEvent(from, to, turned);
   for(i=0;i<cards.length;i++) S.up[cards[i]] = 1;
   if(jid !== null){
@@ -903,6 +933,7 @@ function drawStock(){
     return false;
   }
   pushHistory();
+  sfx("stock");
   var i, n, c;
   if(S.piles.stock.length){
     n = Math.min(S.draw, S.piles.stock.length);
@@ -1037,17 +1068,20 @@ function canAutoFinish(){
   }
   return isWon(st);
 }
+var autoFast = false;
 function runAutoFinish(){
   if(autoRunning) return;
-  autoRunning = true; updateUI();
+  autoRunning = true; autoFast = false; updateUI();
   var guard = 0;
   function step(){
     if(!autoRunning) return;
-    if(isWon()){ autoRunning = false; onWin(); return; }
+    if(isWon()){ autoRunning = false; if(autoFast){ noFly = true; render(); noFly = false; } onWin(); return; }
     if(++guard > 900){ autoRunning = false; render(); updateUI(); return; }
     var m = autoStep(S);
     if(!m){ autoRunning = false; render(); updateUI(); saveGame(); return; }
     if(m.stock) drawStock(); else doMove(m.from, m.idx, m.to);
+    /* a tap anywhere while it runs means "yes, I can see it is won" */
+    if(autoFast){ step(); return; }
     render();
     setTimeout(step, pace(m.stock ? 85 : 150));
   }
@@ -1775,7 +1809,7 @@ function suitSVG(s, cls){
 function faceEasy(id){
   var e = eff(id), s = Math.floor(e / 13), r = (e % 13) + 1, k = isRed(s) ? "red" : "blk";
   var mid = r >= 11 ? '<div class="ecrt">' + courtClassic(r, s) + '</div>' : suitSVG(s, "ebig");
-  return '<div class="face eface ' + k + (r === 10 ? " ten" : "") + '"><div class="eix"><b>' + RANK_S[r] + '</b>' + suitSVG(s) + '</div>' + mid + '</div>';
+  return '<div class="face eface ' + k + " s" + s + (r === 10 ? " ten" : "") + '"><div class="eix"><b>' + RANK_S[r] + '</b>' + suitSVG(s) + '</div>' + mid + '</div>';
 }
 function faceHTML(id){
   if(FACE === "easy" && !isJokerCard(id)) return faceEasy(id);
@@ -1860,7 +1894,8 @@ function buildSlots(){
    column is quick and a trip across the table still reads as travel. The old
    fixed 0.46s is kept as "Relaxed" for anyone who preferred it. */
 var PKEY = "cardroom.prefs.v1";
-var prefs = { speed:"normal", tap:true, left:false, draw:0, scoring:"room", winnable:false };
+var prefs = { speed:"normal", tap:true, left:false, draw:0, scoring:"room", winnable:false,
+              sound:true, haptic:true, back:"auto", deck:"two", jokers:true };
 var SPEEDS = [
   { id:"relaxed", name:"Relaxed", note:"The original pace",            icon:"\u25b8" },
   { id:"normal",  name:"Normal",  note:"Quick, and you can still follow it", icon:"\u25b8\u25b8" },
@@ -1873,9 +1908,78 @@ function loadPrefs(){
                                        prefs.hands = +o.hands || 0;
                                        prefs.tap = o.tap !== false; prefs.left = !!o.left; prefs.winnable = !!o.winnable;
                                        prefs.draw = (o.draw === 1 || o.draw === 3) ? o.draw : 0;
-                                       prefs.scoring = /^(classic|vegas)$/.test(o.scoring) ? o.scoring : "room"; } }catch(e){}
-  applySpeed();
+                                       prefs.scoring = /^(classic|vegas)$/.test(o.scoring) ? o.scoring : "room";
+                                       prefs.sound = o.sound !== false; prefs.haptic = o.haptic !== false; prefs.jokers = o.jokers !== false;
+                                       prefs.back = /^(red|blue|green|black|wine)$/.test(o.back) ? o.back : "auto";
+                                       prefs.deck = o.deck === "four" ? "four" : "two"; } }catch(e){}
+  applySpeed(); applyLooks();
 }
+function applyLooks(){
+  var r = document.documentElement;
+  if(prefs.back === "auto") r.removeAttribute("data-back"); else r.setAttribute("data-back", prefs.back);
+  if(prefs.deck === "four") r.setAttribute("data-deck", "four"); else r.removeAttribute("data-deck");
+}
+
+/* ============ sound and touch feedback ============
+   Every sound is made on the spot from a few milliseconds of shaped noise or a
+   soft tone, so there is nothing to download and nothing to go missing
+   offline. All of it is quiet, none of it plays while the game is hidden, and
+   a run of fast moves (auto-finish, the deal) is thinned out rather than
+   machine-gunned. sfxLog counts what was asked for, so the checks can tell a
+   sound from silence without a loudspeaker. */
+var actx = null, sfxLast = 0, sfxLog = {}, touched = false, noiseBuf = {};
+function audio(){
+  if(actx) return actx;
+  try{ var AC = window.AudioContext || window.webkitAudioContext; if(AC) actx = new AC(); }catch(e){ actx = null; }
+  return actx;
+}
+function noiseBurst(c, t, dur, freq, q, vol){
+  var n = Math.max(1, Math.floor(c.sampleRate * dur)), key = n, buf = noiseBuf[key], d, i;
+  if(!buf){
+    buf = noiseBuf[key] = c.createBuffer(1, n, c.sampleRate); d = buf.getChannelData(0);
+    for(i=0;i<n;i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/n, 2.2);
+  }
+  var src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  src.buffer = buf; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
+  src.connect(f); f.connect(g); g.connect(c.destination); src.start(t);
+}
+function tone(c, t, freq, dur, vol){
+  var o = c.createOscillator(), g = c.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+var BUZZ = { move:8, home:12, flip:0, stock:6, undo:6, deal:0, joker:[10,40,14], win:[18,60,18,60,40], no:[4,30,4] };
+function sfx(name, n){
+  if(document.hidden) return;
+  var now = Date.now(), gap = (name === "win" || name === "deal" || name === "joker") ? 0 : (autoRunning ? 70 : 40);
+  if(now - sfxLast < gap) return;
+  sfxLast = now;
+  if(prefs.haptic && touched && BUZZ[name] && navigator.vibrate){ try{ navigator.vibrate(BUZZ[name]); }catch(e){} sfxLog.buzz = (sfxLog.buzz || 0) + 1; }
+  if(!prefs.sound) return;
+  sfxLog[name] = (sfxLog[name] || 0) + 1;
+  var c = touched ? audio() : null; if(!c) return;
+  try{
+    if(c.state === "suspended") c.resume();
+    var t = c.currentTime + 0.005, i;
+    if(name === "move")       noiseBurst(c, t, 0.055, 1900, 0.9, 0.16);
+    else if(name === "stock") noiseBurst(c, t, 0.045, 2600, 1.1, 0.13);
+    else if(name === "flip")  noiseBurst(c, t, 0.035, 3400, 1.4, 0.10);
+    else if(name === "undo")  noiseBurst(c, t, 0.06, 1200, 0.8, 0.12);
+    else if(name === "no")    tone(c, t, 150, 0.09, 0.05);
+    else if(name === "home"){ noiseBurst(c, t, 0.04, 2200, 1, 0.10); tone(c, t, 392 * Math.pow(2, Math.min(12, n || 0) / 12), 0.16, 0.045); }
+    else if(name === "joker"){ tone(c, t, 523, 0.12, 0.05); tone(c, t + 0.09, 784, 0.18, 0.05); }
+    else if(name === "deal"){ for(i=0;i<9;i++) noiseBurst(c, t + i*0.055, 0.04, 2300 + i*60, 1, 0.09); }
+    else if(name === "win"){ [523, 659, 784, 1047].forEach(function(f, k){ tone(c, t + k*0.13, f, 0.42, 0.06); }); }
+  }catch(e){}
+}
+window.addEventListener("pointerdown", function(e){
+  touched = true;
+  /* anywhere on the screen, not just the felt: the hand is won, get on with it */
+  if(S && autoRunning && !S.done && !(e.target && e.target.closest && e.target.closest(".sheet,button"))) autoFast = true;
+}, true);
+document.addEventListener("visibilitychange", function(){ if(actx){ try{ if(document.hidden) actx.suspend(); else actx.resume(); }catch(e){} } });
 function savePrefs(){ try{ localStorage.setItem(PKEY, JSON.stringify(prefs)); }catch(e){} applySpeed(); }
 function applySpeed(){
   var f = FLIP_MS[prefs.speed];
@@ -2123,6 +2227,7 @@ function place(id, x, y, z, pile, idx, buried){
   /* a card turning face up turns over, rather than changing in a blink */
   if(wasDown && S.up[id] && !noFly && prefs.speed !== "instant" && prevPile !== undefined){
     el.classList.remove("flip"); void el.offsetWidth; el.classList.add("flip");
+    if(!dealFx) sfx("flip");
     if(flipT[id]) clearTimeout(flipT[id]);
     flipT[id] = setTimeout(function(){ el.classList.remove("flip"); flipT[id] = null; }, 2 * FLIP_MS[prefs.speed] + 40);
   } else if(!S.up[id]) el.classList.remove("flip");
@@ -2176,6 +2281,8 @@ function abortDrag(){
   render();
 }
 function onDown(e){
+  if(S && autoRunning && !S.done){ autoFast = true; return; }
+  if(dealFx) settleDeal();
   if(!S || S.done || autoRunning) return;
   if(e.button !== undefined && e.button > 0) return;
   if(drag){
@@ -2347,11 +2454,132 @@ board.addEventListener("contextmenu", function(e){ e.preventDefault(); });
 function after(){
   updateUI();
   saveGame();
+  coachTick();
   if(isWon()){ onWin(); return; }
   /* once every remaining card can simply go home, it does - no button to find */
   if(!autoRunning && canAutoFinish()){ flash("Every card can go home from here \u2014 finishing the hand."); runAutoFinish(); return; }
   checkDeadEnd();
 }
+
+/* ============ the guided hand ============
+   A real hand, played by the newcomer, with one line of advice at a time and
+   the card to touch lit up. It works on whatever is on the table - the lit
+   card is simply the game's own best hint - so there is no script to fall out
+   of step with. It is practice: nothing here is saved or counted, it can be
+   left at any step, and it only ever starts by itself for someone with no
+   record at all. */
+var coach = null;
+var COACH = {
+  klondike: [
+    { t:"This is Klondike. The aim: get every card onto the four piles at the top, Ace up to King, one suit on each.", next:true },
+    { t:"Tap the face-down pile to turn a card.", glow:"stock", done:function(){ return S.piles.waste.length > 0 || S.moves > 0; } },
+    { t:"Columns build downward in alternating colours \u2014 a black 6 on a red 7. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
+    { t:"A tap picks the best spot for you. To choose the spot yourself, hold the card for a moment, or drag it.", next:true },
+    { t:"Stuck? A Joker stands in for any card. Tap JOKER, then tap a glowing spot.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
+    { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
+  ],
+  freecell: [
+    { t:"This is FreeCell. Every card is face up. The aim is the same: all four suits onto the piles at the top right, Ace up to King.", next:true },
+    { t:"Columns build downward in alternating colours. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
+    { t:"The four spaces at the top left are free cells. Each holds one card. A card with nowhere else to go parks there when you tap it \u2014 keep them empty when you can.", glow:"cells", next:true },
+    { t:"Stuck? A Joker stands in for any card. Tap JOKER, then tap a glowing spot.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
+    { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
+  ]
+};
+function startCoach(variant){
+  var sheets = document.querySelectorAll(".sheet"), i;
+  for(i=0;i<sheets.length;i++) sheets[i].remove();
+  stopBounce(); document.getElementById("winlayer").hidden = true;
+  cancelDeal();
+  /* The hand on the table is the one being given up, so that is the one that
+     is counted and removed - once. A hand saved in the other game is nobody's
+     business here and stays exactly where it is. */
+  var leaving = S && !S.guided && inProgress() ? S.variant : null;
+  recordAbandon();
+  if(leaving){ try{ delete games[leaving]; localStorage.setItem(GKEY, JSON.stringify(games)); }catch(e){} }
+  coach = { variant:variant, step:0, base:0 };
+  newGame(variant, "standard", newSeed(), { guided:true });
+  buildSlots(); layout(); render(); dealAnim(); updateUI();
+  showCoach();
+}
+function stopCoach(){
+  coach = null;
+  var el = document.getElementById("coach"); if(el) el.remove();
+  clearGlow();
+}
+function endCoach(){
+  var v = coach ? coach.variant : (S ? S.variant : "klondike");
+  stopCoach();
+  /* a real hand of this game may have been waiting all along - give it back
+     rather than dealing over it */
+  var back = games[v];
+  if(back && !back.done && back.moves > 0){
+    try{ restoreGame(back); buildSlots(); layout(); render(); updateUI();
+         flash("Back to your hand \u2014 " + back.moves + " moves in."); return; }catch(e){}
+  }
+  deal(v, levelPref);
+}
+function clearGlow(){
+  var g = document.querySelectorAll(".coach-glow"), i;
+  for(i=0;i<g.length;i++) g[i].classList.remove("coach-glow");
+}
+function showCoach(){
+  if(!coach) return;
+  var steps = COACH[coach.variant], st = steps[coach.step], el = document.getElementById("coach");
+  if(!el){
+    el = document.createElement("div"); el.id = "coach"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+    el.innerHTML = '<p></p><div class="crow"><span class="cstep"></span><button class="btn" id="coachSkip">Skip</button><button class="btn gold" id="coachNext">Next</button></div>';
+    document.querySelector(".boardwrap").appendChild(el);
+    el.querySelector("#coachSkip").onclick = function(){ endCoach(); };
+    el.querySelector("#coachNext").onclick = function(){
+      if(!coach) return;
+      if(COACH[coach.variant][coach.step].last){ endCoach(); return; }
+      coach.step++; coach.base = S.moves; showCoach();
+    };
+  }
+  el.querySelector("p").textContent = st.t;
+  el.querySelector(".cstep").textContent = (coach.step + 1) + " of " + steps.length;
+  var nx = el.querySelector("#coachNext");
+  nx.hidden = !(st.next || st.last);
+  nx.textContent = st.last ? "Deal me a real hand" : "Next";
+  el.querySelector("#coachSkip").hidden = !!st.last;
+  glowCoach();
+}
+function glowCoach(){
+  clearGlow();
+  if(!coach) return;
+  var st = COACH[coach.variant][coach.step], p, h, i, c;
+  if(st.glow === "stock"){
+    p = S.piles.stock;
+    if(p.length && cardEl[p[p.length-1]]) cardEl[p[p.length-1]].classList.add("coach-glow");
+  } else if(st.glow === "joker"){
+    document.getElementById("jokerBtn").classList.add("coach-glow");
+  } else if(st.glow === "cells"){
+    c = board.querySelectorAll('.slot[data-pile^="c"]');
+    for(i=0;i<c.length;i++) c[i].classList.add("coach-glow");
+  } else if(st.glow === "hint"){
+    /* the best idea is often "turn the stock", which is not a card on a pile;
+       only a real card move is lit as a card, and the stock is lit otherwise */
+    h = (buildHints() || []).filter(function(x){ return x && x.from && S.piles[x.from] && S.piles[x.from][x.idx] !== undefined && x.from !== "stock"; });
+    if(h.length && cardEl[S.piles[h[0].from][h[0].idx]]) cardEl[S.piles[h[0].from][h[0].idx]].classList.add("coach-glow");
+    else if(S.variant === "klondike"){
+      /* nothing to play yet - the stock is the move */
+      p = S.piles.stock.length ? S.piles.stock : null;
+      if(p) cardEl[p[p.length-1]].classList.add("coach-glow");
+      else { c = board.querySelector('.slot[data-pile="stock"]'); if(c) c.classList.add("coach-glow"); }
+    }
+  }
+}
+function coachTick(){
+  if(!coach || !S || !S.guided) return;
+  var st = COACH[coach.variant][coach.step], ok = false;
+  if(st.done) ok = st.done();
+  else if(st.moves) ok = (S.moves - coach.base) >= st.moves && cardMovesSince() >= st.moves;
+  if(ok){ coach.step++; coach.base = S.moves; coach.cm = 0; showCoach(); }
+  else glowCoach();
+}
+/* turning the stock is a move too, but it is not the lesson of that step */
+function cardMovesSince(){ return coach.cm || 0; }
 
 /* ============ saved games ============ */
 var GKEY = "cardroom.game.v1";
@@ -2445,13 +2673,14 @@ function noteStore(ok){
   el.title = ok ? "" : "This browser is refusing to store your game, so progress will be lost when you close the tab. Private browsing and a full storage quota are the usual causes.";
 }
 function saveGame(){
-  if(!S) return;
+  if(!S || S.guided) return;
   games[S.variant] = serializeGame();
   try{ localStorage.setItem(GKEY, JSON.stringify(games)); noteStore(true); }
   catch(e){ noteStore(false); }
   queueCloud();
 }
 function restoreGame(g){
+  if(coach) stopCoach();            /* a real hand is coming back; the lesson is over */
   var up = new Uint8Array(NC), gi;
   for(gi=0; gi<g.up.length && gi<NC; gi++) up[gi] = g.up[gi];
   var pil = clonePiles(g.piles);
@@ -2736,6 +2965,7 @@ function initCloud(){
 /* A Joker changes what a win means, so an assisted win is counted on its own
    line and never touches the streak, the best time or the best move count. */
 function recordWin(){
+  if(S.guided) return;           /* the guided hand is practice; it never touches the record */
   var a = stats[S.variant];
   if(S.daily){ recordDailyWin(a); return; }
   a.played++; a.updated = Date.now();
@@ -2766,7 +2996,7 @@ function recordDailyWin(a){
   saveStats();
 }
 function recordAbandon(){
-  if(!S || S.done || S.counted || S.moves === 0) return;
+  if(!S || S.done || S.counted || S.moves === 0 || S.guided) return;
   var a = stats[S.variant];
   if(S.daily){
     var d = a.daily || (a.daily = blankDaily());
@@ -2783,7 +3013,8 @@ var braf = null, bcards = [], spawnTimer = null;
 function onWin(){
   if(S.done) return;
   S.done = true; S.counted = true;
-  stopTimer(); autoRunning = false;
+  stopTimer(); autoRunning = false; autoFast = false;
+  sfx("win");
   recordWin(); updateUI(); saveGame();
   var a = stats[S.variant];
   document.querySelector(".banner h1").textContent = S.assisted ? "Game won with help" : "Game won";
@@ -2850,7 +3081,7 @@ function drawBCard(ctx, x, y, id){
     ctx.font = (w*0.44) + "px serif"; ctx.fillText("\u2605", x + w*0.28, y + h*0.34);
     return;
   }
-  ctx.fillStyle = isRed(s) ? "#af1f2b" : "#17191b";
+  ctx.fillStyle = prefs.deck === "four" && s === 2 ? "#1556b0" : prefs.deck === "four" && s === 3 ? "#17722f" : isRed(s) ? "#af1f2b" : "#17191b";
   ctx.font = "700 " + (w*0.21) + "px Archivo, sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText(RANK_S[rk], x + w*0.09, y + h*0.05);
@@ -2918,7 +3149,7 @@ function updateUI(){
         ? " \u2014 draw " + S.draw + ", " + (isFinite(redealsLeft()) ? redealsLeft() + " redeals left" : "unlimited redeals")
         : " \u2014 " + cellIds().length + " free cells");
   jb.title = jk === 0
-    ? "No Jokers on " + LV().name
+    ? "No Jokers in this hand"
     : "Place a Joker \u2014 once down, tap or drag it to move it again";
   stockLabel();
   /* the daily lives inside the difficulty sheet, which is not where anyone
@@ -3054,7 +3285,21 @@ function dealAnim(){
   for(i=0;i<order.length;i++) cardEl[order[i]].style.transitionDelay = (i * stag) + "ms";
   render();
   noFly = false;
-  setTimeout(function(){ for(var j=0;j<NC;j++) cardEl[j].style.transitionDelay = ""; }, order.length * stag + 800);
+  sfx("deal");
+  dealFx = true;
+  clearTimeout(dealT);
+  dealT = setTimeout(function(){ dealFx = false; for(var j=0;j<NC;j++) cardEl[j].style.transitionDelay = ""; }, order.length * stag + 800);
+}
+/* A tap during the deal lands every card at once - nobody should have to sit
+   through it - and the same tap then goes on to do what it was aimed at. */
+var dealFx = false, dealT = 0;
+function settleDeal(){
+  if(!dealFx) return;
+  dealFx = false; clearTimeout(dealT);
+  var j;
+  for(j=0;j<NC;j++){ cardEl[j].style.transitionDelay = ""; cardEl[j].classList.add("nofx"); }
+  void board.offsetWidth;
+  for(j=0;j<NC;j++) cardEl[j].classList.remove("nofx");
 }
 
 document.getElementById("jokerBtn").onclick = function(){
@@ -3187,7 +3432,7 @@ try{
    asks first. Only when there is something to lose. */
 function inProgress(){ return !!S && !S.done && S.moves > 0; }
 function confirmDiscard(action, go){
-  if(!inProgress()){ go(); return; }
+  if(!inProgress() || S.guided){ go(); return; }
   var st = stats[S.variant].streak || 0;
   var html = '<h2>Leave this hand?</h2>'
     + '<p class="sub">You are ' + S.moves + ' moves into deal #' + S.seed + '. '
@@ -3254,12 +3499,12 @@ function levelBlurb(id, variant){
   if(variant === "klondike")
     return "Turn " + L.draw + " \u00b7 "
       + (L.redeals === Infinity ? "unlimited redeals" : L.redeals + " redeals")
-      + " \u00b7 " + (L.jokers ? L.jokers + " Joker" + (L.jokers > 1 ? "s" : "") : "no Jokers")
+      + " \u00b7 " + (prefs.jokers ? "2 Jokers" : "no Jokers")
       + " \u00b7 hints cost " + L.hint + " \u00b7 score \u00d7" + L.mult
       + (L.verify ? " \u00b7 deals proven winnable" : "");
   return L.cells + " free cells \u00b7 "
     + (L.freeCarry ? "runs move freely" : "carry limit applies")
-    + " \u00b7 " + (L.jokers ? L.jokers + " Joker" + (L.jokers > 1 ? "s" : "") : "no Jokers")
+    + " \u00b7 " + (prefs.jokers ? "2 Jokers" : "no Jokers")
     + " \u00b7 hints cost " + L.hint + " \u00b7 score \u00d7" + L.mult
     + (L.verify ? " \u00b7 deals proven winnable" : "");
 }
@@ -3314,7 +3559,7 @@ function openTheme(){
     this.classList.add("on");
   };
 }
-var VERSION = "23";
+var VERSION = "24";
 function openSettings(){
   var H = function(t){ return '<b class="sgh">' + t + '</b>'; };
   var seg = function(key, opts){
@@ -3325,14 +3570,22 @@ function openSettings(){
     + H("Card speed") + seg("speed", SPEEDS.map(function(x){ return [x.id, x.name]; }))
     + H("Tap a card") + seg("tap", [[true, "Moves it"], [false, "Shows where it can go"]])
     + '<p class="sgn">Holding a card always shows where it can go. Dragging always works.</p>'
+    + H("Sound") + seg("sound", [[true, "On"], [false, "Off"]])
+    + H("Vibration") + seg("haptic", [[true, "On"], [false, "Off"]])
+    + '<p class="sgn">Soft card sounds and a light tap you can feel. Vibration works on Android phones; iPhones do not allow it from a web game.</p>'
     + H("Layout") + seg("left", [[false, "Right-handed"], [true, "Left-handed"]])
+    + H("Card backs") + seg("back", [["auto", "Table"], ["red", "Red"], ["blue", "Blue"], ["green", "Green"], ["black", "Black"], ["wine", "Wine"]])
+    + H("Suit colours") + seg("deck", [["two", "Red and black"], ["four", "Four colours"]])
+    + '<p class="sgn">Four colours makes diamonds blue and clubs green so suits are easier to tell apart. The rules do not change: hearts and diamonds still count as red.</p>'
     + H("Klondike: cards turned from the stock") + seg("draw", [[0, "By level"], [1, "One"], [3, "Three"]])
     + '<p class="sgn">By level means one on Easy and Standard, three on Hard. Hard still allows only two trips back through the stock.</p>'
     + H("Klondike: scoring") + seg("scoring", [["room", "Card Room"], ["classic", "Classic"], ["vegas", "Vegas"]])
     + '<p class="sgn"><b>Classic</b> is the old Windows table: 10 a card home, 5 for a card from the stock to a column, 5 for turning a card over, 15 off for taking one back, 2 off every ten seconds, and a speed bonus on a win. <b>Vegas</b> stakes 52 and pays 5 a card home, with one trip through the stock on draw one and three on draw three. Neither uses Jokers, and each keeps its own top five.</p>'
+    + H("Jokers") + seg("jokers", [[true, "Two a hand"], [false, "None"]])
+    + '<p class="sgn">A Joker stands in for any card. With them off, every level is plain solitaire. Classic and Vegas scoring never have Jokers.</p>'
     + H("Deals") + seg("winnable", [[false, "Any deal"], [true, "Winnable only"]])
     + '<p class="sgn">Easy is always winnable. With this on, Standard Klondike and all FreeCell hands are proven winnable before they are dealt, which can take a few seconds. Hard Klondike is the exception: those hands take too long to prove, so they stay random.</p>'
-    + '<p class="sgn">Draw, scoring and deal choices apply from your next hand. The daily deal always uses its own fixed rules.</p>'
+    + '<p class="sgn">Draw, scoring, Joker and deal choices apply from your next hand. The daily deal always uses its own fixed rules.</p>'
     + H("Move my record to another copy of the game")
     + '<p class="sgn">The copy inside Claude and a copy installed on your phone keep separate records. Copy the code from one and paste it into the other; the two records are combined, never overwritten.</p>'
     + '<div class="rowbtns" style="justify-content:flex-start"><button class="btn" id="recCopy">Copy my record</button><button class="btn" id="recLoad">Load a pasted record</button></div>'
@@ -3349,6 +3602,9 @@ function openSettings(){
     for(j=0;j<sib.length;j++) sib[j].classList.remove("on");
     this.classList.add("on");
     if(key === "left"){ noFly = true; layout(); render(); noFly = false; }
+    if(key === "back" || key === "deck") applyLooks();
+    if(key === "sound" && v) sfx("home", 4);
+    if(key === "haptic" && v && navigator.vibrate){ try{ navigator.vibrate(12); }catch(e){} }
   };
   var box = sheet.querySelector("#recBox"), msg = sheet.querySelector("#recMsg");
   sheet.querySelector("#recCopy").onclick = function(){
@@ -3390,6 +3646,12 @@ function openRecord(){
 function openHelp(){
   openSheet('<h2>How to play</h2><p class="sub">Two games, one table.</p>'
     + '<div class="rules">'
+    + '<b>In one minute</b><ul>'
+    + '<li>Get every card onto the four piles at the top, Ace up to King, one suit on each.</li>'
+    + '<li>On the columns, build downward in alternating colours: a black 6 on a red 7.</li>'
+    + '<li>Tap a card and it goes to the best legal spot. Stuck? Use a Joker \u2014 it stands in for any card.</li>'
+    + '</ul>'
+    + '<div class="rowbtns" style="justify-content:flex-start;margin:4px 0 12px"><button class="btn gold" id="gK">Guided hand: Klondike</button><button class="btn" id="gF">Guided hand: FreeCell</button></div>'
     + '<b>Controls</b><ul>'
     + '<li><b>Tap a card</b> to send it to the best legal spot — foundation first, then a column.</li>'
     + '<li><b>Hold a card</b> for a moment and every legal spot lights up; tap one to send it there \u2014 handy when a tap would have chosen a different column, or does nothing at all.</li>'
@@ -3405,9 +3667,9 @@ function openHelp(){
     + '</ul>'
     + '<b>Difficulty</b><ul>'
     + '<li>Three levels, chosen from the button in the top bar. A level is fixed for the hand it starts, so switching deals a fresh one.</li>'
-    + '<li><b>Easy</b> \u2014 Klondike turns 1 with unlimited redeals; FreeCell moves runs without a carry limit. Two Jokers, hints cost 8, score \u00d70.75. Every Easy deal is searched for a winning line before it is dealt.</li>'
-    + '<li><b>Standard</b> \u2014 the rules this game shipped with. Turn 1, unlimited redeals, four free cells, two Jokers, hints cost 15, score \u00d71.</li>'
-    + '<li><b>Hard</b> \u2014 Klondike turns 3 and allows two redeals only; FreeCell drops to three cells. No Jokers, hints cost 30, score \u00d71.5.</li>'
+    + '<li><b>Easy</b> \u2014 Klondike turns 1 with unlimited redeals; FreeCell moves runs without a carry limit. Hints cost 8, score \u00d70.75. Every Easy deal is searched for a winning line before it is dealt.</li>'
+    + '<li><b>Standard</b> \u2014 the rules this game shipped with. Turn 1, unlimited redeals, four free cells, hints cost 15, score \u00d71.</li>'
+    + '<li><b>Hard</b> \u2014 Klondike turns 3 and allows two redeals only; FreeCell drops to three cells. Hints cost 30, score \u00d71.5.</li>'
     + '<li>On Easy, if six candidate deals go by without a winning line being found in the time allowed, the game says so plainly rather than pretending the search succeeded.</li>'
     + '</ul>'
     + '<b>The daily deal</b><ul>'
@@ -3415,7 +3677,7 @@ function openHelp(){
     + '<li>It is kept on its own line with its own streak, so it never moves your ordinary record.</li>'
     + '</ul>'
     + '<b>Jokers</b><ul>'
-    + '<li>Two per deal on Easy and Standard, none on Hard. Tap <b>Joker</b>, then tap any glowing spot. It stays a Joker and counts as whatever card is needed there.</li>'
+    + '<li>Two per deal on any level, or none \u2014 your choice under Settings. Classic and Vegas scoring never have them. Tap <b>Joker</b>, then tap any glowing spot. It stays a Joker and counts as whatever card is needed there.</li>'
     + '<li>It is wild in both directions. It goes on any face-up card, an Ace included, or an empty column \u2014 and <b>any</b> card can be placed on top of it, whatever its rank or colour. A run can even carry straight through it.</li>'
     + '<li>A Joker is never used up. Tap it or drag it to pick it up again. It only moves when nothing is sitting on top of it.</li>'
     + '<li>Tapping a card never drops it on a Joker by itself \u2014 hold the card and pick the Joker, or drag it there, so you cannot bury it by accident.</li>'
@@ -3456,6 +3718,11 @@ function openHelp(){
     + '<li>Starting a new deal after your first move counts as a loss and resets the streak.</li>'
     + '</ul></div>'
     + '<div class="rowbtns"><button class="btn" data-close>Close</button></div>');
+  var hs = document.querySelector(".sheet:last-of-type");
+  if(hs){
+    hs.querySelector("#gK").onclick = function(){ confirmDiscard("Starting the guided hand", function(){ startCoach("klondike"); }); };
+    hs.querySelector("#gF").onclick = function(){ confirmDiscard("Starting the guided hand", function(){ startCoach("freecell"); }); };
+  }
 }
 function openMenu(){
   openSheet('<h2>Menu</h2>'
@@ -3512,21 +3779,24 @@ function welcome(resumed){
   try{ seen = localStorage.getItem(WKEY); }catch(e){ return; }
   if(seen === "2") return;
   try{ localStorage.setItem(WKEY, "2"); }catch(e){ return; }
-  var veteran = resumed || stats.klondike.played || stats.freecell.played;
+  var dk = stats.klondike.daily || {}, df = stats.freecell.daily || {};
+  var veteran = resumed || stats.klondike.played || stats.freecell.played || stats.klondike.won || stats.freecell.won || dk.played || df.played;
   if(veteran){
     setTimeout(function(){
       if(!document.querySelector(".sheet")) flash("New: hold a card for a moment and every legal spot lights up.");
     }, 4600);
     return;
   }
-  openSheet('<h2>Three ways to move a card</h2>'
-    + '<p class="sub">That is the whole game. Everything else is under the menu.</p>'
+  openSheet('<h2>Welcome to Card Room</h2>'
+    + '<p class="sub">Klondike and FreeCell, with a Joker up your sleeve.</p>'
     + '<div class="rules"><ul>'
     + '<li><b>Tap</b> a card and it goes to the best legal spot.</li>'
     + '<li><b>Hold</b> a card for a moment and every legal spot lights up \u2014 tap the one you want.</li>'
     + '<li><b>Drag</b> a card, or a whole run, anywhere it is allowed to go.</li>'
-    + '</ul>Undo is free and unlimited. A hint costs a few points, and a Joker costs a lot.</div>'
-    + '<div class="rowbtns"><button class="btn gold" data-close>Deal me in</button></div>');
+    + '</ul>Undo is free and unlimited. New to solitaire, or to the Joker? The guided hand takes about a minute.</div>'
+    + '<div class="rowbtns"><button class="btn" data-close>I know solitaire</button><button class="btn gold" id="wGuide">Show me how</button></div>');
+  var ws = document.querySelector(".sheet:last-of-type");
+  if(ws) ws.querySelector("#wGuide").onclick = function(){ startCoach("klondike"); };
 }
 function boot(){
   loadFelt(); loadPrefs(); loadLevelPref(); loadStats(); loadGames();
@@ -3551,7 +3821,6 @@ function boot(){
     buildSlots(); layout(); render(); updateUI();
     deal("klondike", levelPref, true);
   }
-  welcome(!!g);
   /* A link can carry a record in after the # (it never leaves the phone - that
      part of an address is not sent to the server). Opened once, it is merged
      like any pasted record and then wiped from the address. */
@@ -3563,6 +3832,7 @@ function boot(){
       if(hr.ok){ updateUI(); flash("Your record is here: " + hr.note); }
     }
   }catch(e){}
+  welcome(!!g);
   initCloud();
   try{
     if(window.claude && window.claude.hot && window.claude.hot.snapshot){
