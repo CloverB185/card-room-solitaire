@@ -508,7 +508,6 @@ textarea,input{-webkit-user-select:text;user-select:text}
         <p id="winmeta"></p>
         <div class="sbreak" id="winbreak"></div>
         <div class="rowbtns" style="justify-content:center">
-          <button class="btn" id="winClose">Admire it</button>
           <button class="btn" id="winReplay">Replay deal</button>
           <button class="btn gold" id="winNew">Deal again</button>
         </div>
@@ -766,6 +765,8 @@ function buildDeal(variant, level, seed, rules){
 }
 
 function newGame(variant, level, seed, opts){
+  if(S){ try{ cancelDemo(); }catch(e){} }      /* while the old table is still whole */
+  hintBusy = false; hintMemo = null; jokerPick = -1;
   variant = variant || (S ? S.variant : "klondike");
   level = LEVELS[level] ? level : (S ? S.level : levelPref);
   seed = seed || newSeed();
@@ -778,7 +779,7 @@ function newGame(variant, level, seed, opts){
         scoring:d.scoring, pts:d.scoring === "vegas" ? -52 : 0,
         piles:d.piles, up:d.up, moves:0, redeals:0, redealsLeft:d.redealsLeft,
         done:false, counted:false, jokerAs:{ 52:-1, 53:-1 }, assisted:false,
-        jokersUsed:0, hintsUsed:0, undosUsed:0, verified:!!opts.verified,
+        jokersUsed:0, hintsUsed:0, guessUsed:0, undosUsed:0, verified:!!opts.verified,
         mult:ruleMult(variant, level, d.draw, d.redealsLeft !== null && d.redealsLeft !== undefined && isFinite(d.redealsLeft)),
         wOpt:!!opts.wOpt, replay:!!opts.replay,
         daily:!!opts.daily, dailyKey:opts.daily ? (opts.dailyKey || dayKey()) : 0 };
@@ -1103,8 +1104,20 @@ function runAutoFinish(){
   autoRunning = true; autoFast = false; updateUI();
   var guard = 0;
   function step(){
+    /* If anything at all goes wrong while the cards are being sent home, the
+       run is released rather than left "running" for ever - a stuck run locks
+       every card and New Deal with it. */
+    try{ stepBody(); }
+    catch(err){
+      autoRunning = false; autoFast = false; noFly = false;
+      try{ render(); }catch(e1){}
+      try{ updateUI(); }catch(e2){}
+      if(isWon()){ try{ onWin(); }catch(e3){ showBanner(); } }
+    }
+  }
+  function stepBody(){
     if(!autoRunning) return;
-    if(isWon()){ autoRunning = false; if(autoFast){ noFly = true; render(); noFly = false; } onWin(); return; }
+    if(isWon()){ autoRunning = false; if(autoFast){ noFly = true; try{ render(); }catch(e0){} noFly = false; } onWin(); return; }
     if(++guard > 900){ autoRunning = false; render(); updateUI(); return; }
     var m = autoStep(S);
     if(!m){ autoRunning = false; render(); updateUI(); saveGame(); return; }
@@ -1656,12 +1669,45 @@ function clearHints(){
   var els = board.querySelectorAll(".hint-src,.target"), i;
   for(i=0;i<els.length;i++) els[i].classList.remove("hint-src","target");
 }
+/* ============ the hint ============
+   A hint is paid for, so it has to be worth paying for. The game asks its own
+   solver for a line that wins from exactly this position, walks that line to
+   the end against the real hand, and only then calls the first move of it
+   proven. When no such line turns up in the time allowed - or a Joker is on
+   the table, which the solver does not understand - it says so, offers the
+   rule-of-thumb move as a best guess, and charges less. Asking again without
+   moving costs nothing more. */
+var hintBusy = false, hintMemo = null;
+function posKey(){ return S.variant + ":" + S.seed + ":" + history.length + ":" + S.moves + ":" + (S.undosUsed || 0); }
+function jokerOnTable(){
+  var k, i, p;
+  for(k in S.piles){ if(k === "joker" || k === "burn") continue; p = S.piles[k];
+    for(i=0;i<p.length;i++) if(isJokerCard(p[i])) return true; }
+  return false;
+}
+function replayFrom(sol){
+  var st = cloneSim(S), i, m, ok;
+  for(i=0;i<sol.length;i++){
+    m = sol[i];
+    ok = withState(st, function(){
+      if(m.stock) return st.piles.stock.length > 0 || (st.piles.waste.length > 0 && stRedeals(st) > 0);
+      var run = runFrom(m.from, m.idx);
+      return !!run && canDrop(m.to, run);
+    });
+    if(!ok) return false;
+    applySim(st, m);
+  }
+  return isWon(st);
+}
 function showHint(){
-  if(S.done || autoRunning) return;
+  if(S.done || autoRunning || hintBusy) return;
   pickFrom = null;
-  if(!hintList){ hintList = buildHints(); hintPtr = 0; }
   var els = board.querySelectorAll(".hint-src,.target"), i;
   for(i=0;i<els.length;i++) els[i].classList.remove("hint-src","target");
+  var key = posKey();
+  if(hintMemo && hintMemo.key === key){ presentHint(hintMemo, false); return; }
+  var paid = S.paidKey === key;                 /* asked here before, perhaps before a reload */
+  var guesses = buildHints();
   if(!hasRealMove()){
     /* nothing playable is only alarming once the stock has been round at least
        once - before that it just means "turn a card" */
@@ -1671,18 +1717,51 @@ function showHint(){
     flash("Nothing on the table can be played yet \u2014 turn the stock.");
     return;
   }
-  if(!hintList.length){ reportNoMoves(); return; }
-  var h = hintList[hintPtr % hintList.length];
-  hintPtr++;
+  if(!guesses.length){ reportNoMoves(); return; }
+  if(jokerOnTable()){ hintMemo = { key:key, proven:false, list:guesses, ptr:0, why:"joker" }; presentHint(hintMemo, !paid); return; }
+  hintBusy = true; updateUI(); flash("Thinking\u2026");
+  var hand = S;
+  var finish = function(sol){
+    hintBusy = false;
+    if(S !== hand || posKey() !== key || S.done){ updateUI(); return; }      /* the table moved on while it thought */
+    var good = false;
+    try{ good = !!(sol && sol.length && replayFrom(sol)); }catch(e){ good = false; }
+    hintMemo = good ? { key:key, proven:true, list:[sol[0]], ptr:0, len:sol.length }
+                    : { key:key, proven:false, list:guesses, ptr:0 };
+    presentHint(hintMemo, !paid);
+  };
+  /* The search blocks the page while it runs, so a tap made meanwhile is still
+     waiting in the queue when it ends. Each slice therefore hands the page
+     back for a moment before anything is decided: if that tap moved a card,
+     the position is no longer the one that was asked about and the hint is
+     dropped unpaid. */
+  var moved = function(){ return S !== hand || posKey() !== key || S.done; };
+  var settle = function(fn){ setTimeout(function(){ requestAnimationFrame(function(){ setTimeout(fn, 30); }); }, 30); };
+  setTimeout(function(){
+    if(moved()){ hintBusy = false; updateUI(); return; }
+    var sol = null; try{ sol = solve(S, 300); }catch(e){}
+    settle(function(){
+      if(moved()){ hintBusy = false; updateUI(); return; }
+      if(sol && sol.length){ finish(sol); return; }
+      var s2 = null; try{ s2 = solve(S, 500); }catch(e){}
+      settle(function(){ finish(s2); });
+    });
+  }, 30);
+}
+function presentHint(memo, charge){
+  var h = memo.list[memo.ptr % memo.list.length], i;
+  if(!memo.proven) memo.ptr++;
+  if(charge){ if(memo.proven) S.hintsUsed = (S.hintsUsed || 0) + 1; else S.guessUsed = (S.guessUsed || 0) + 1; S.paidKey = memo.key; }
+  var tag = memo.proven ? "Proven \u2014 this move is on a winning line. " : (memo.why === "joker" ? "Best guess (a Joker is in play). " : "Best guess \u2014 no winning line found in time. ");
   if(h.stock){ var sl = board.querySelector('.slot[data-pile="stock"]'); if(sl) sl.classList.add("target");
-    flash("Turn a card from the stock."); return; }
+    var stp = S.piles.stock; if(stp.length && cardEl[stp[stp.length-1]]) cardEl[stp[stp.length-1]].classList.add("hint-src");
+    flash(tag + "Turn a card from the stock."); updateUI(); saveGame(); return; }
   var run = runFrom(h.from, h.idx);
   cancelDemo();
   if(run) for(i=0;i<run.length;i++) if(cardEl[run[i]]) cardEl[run[i]].classList.add("hint-src");
   var dest = S.piles[h.to];
   if(dest.length && cardEl[dest[dest.length-1]]) cardEl[dest[dest.length-1]].classList.add("target");
   else { var slot = board.querySelector('.slot[data-pile="' + h.to + '"]'); if(slot) slot.classList.add("target"); }
-  S.hintsUsed = (S.hintsUsed || 0) + 1;
   var what = run ? cardName(run[0]) : "that card";
   var msg;
   if(h.to.charAt(0) === "f") msg = "Send the " + what + " home to the " + SUIT_G[+h.to.charAt(1)] + " pile.";
@@ -1690,7 +1769,8 @@ function showHint(){
   else if(!dest.length) msg = "Move the " + what + " to the empty column.";
   else msg = "Move the " + what + " onto the " + cardName(dest[dest.length-1]) + ".";
   if(run && run.length > 1) msg += " (" + run.length + " cards)";
-  flash(msg);
+  flash(tag + msg);
+  updateUI(); saveGame();
   demoMove(h);
 }
 /* The hint shows the move instead of describing it: the cards lift, glide
@@ -1708,7 +1788,10 @@ function cancelDemo(){
     el.style.zIndex = "";
   }
   demoState = null;
-  render();
+  /* a hint can still be playing out when the table underneath it is replaced
+     (a new deal, the other game). The cards are put back if the table is still
+     the one they came from; if it is not, the deal that follows redraws it. */
+  try{ render(); }catch(e){}
 }
 function landingPos(dest){
   var base = PO[dest], pile = S.piles[dest], top;
@@ -1981,7 +2064,8 @@ function tone(c, t, freq, dur, vol){
 }
 var BUZZ = { move:8, home:12, flip:0, stock:6, undo:6, deal:0, joker:[10,40,14], win:[18,60,18,60,40], no:[4,30,4],
              win2:[25,60,25,60,25,60,70], win3:[40,50,40,50,40,50,40,50,140] };
-function sfx(name, n){
+function sfx(name, n){ try{ sfxDo(name, n); }catch(e){} }
+function sfxDo(name, n){
   if(document.hidden) return;
   var now = Date.now(), gap = (/^win/.test(name) || name === "deal" || name === "joker") ? 0 : (autoRunning ? 70 : 40);
   if(now - sfxLast < gap) return;
@@ -2015,6 +2099,11 @@ window.addEventListener("pointerdown", function(e){
   touched = true;
   /* anywhere on the screen, not just the felt: the hand is won, get on with it */
   if(S && autoRunning && !S.done && !(e.target && e.target.closest && e.target.closest(".sheet,button"))) autoFast = true;
+  /* a won hand always has its banner: if anything ever hid it, the next tap brings it back */
+  if(S && S.done && isWon() && (document.getElementById("winlayer").hidden || document.getElementById("banner").hidden)) showBanner();
+  /* ...and a table with every card home that was somehow never declared won is declared now */
+  if(S && !S.done && !autoRunning && !S.guided && isWon()){ try{ onWin(); }catch(e){ showBanner(); } }
+  else if(S && !S.done && !autoRunning && S.guided && isWon()){ try{ onWin(); }catch(e){ showBanner(); } }
   /* one tap clears the confetti; the banner and its buttons are untouched */
   if(confetti.length && !(e.target && e.target.closest && e.target.closest("button"))){ confetti = []; confT.forEach(clearTimeout); confT = []; }
 }, true);
@@ -2464,6 +2553,19 @@ function tapCard(d){
      best legal spot". Taking one off a foundation is still possible, but it
      takes a drag or a hold, so it cannot happen by brushing the pile. */
   var home = d.pile.charAt(0) === "f";
+  /* A card that has gone home can be brought back with a tap - but only the
+     top card, and only onto a column card it genuinely fits on. It never
+     drops into an empty column or a free cell, and never onto a Joker, so a
+     stray touch on the pile cannot scatter it. Two columns that fit: you pick. */
+  if(home){
+    var hp = S.piles[d.pile], fits = [], ti, tsb = tabIds(), tp;
+    if(d.idx === hp.length - 1 && !isJokerCard(d.id)){
+      for(ti=0;ti<tsb.length;ti++){ tp = S.piles[tsb[ti]];
+        if(tp.length && !isJokerCard(tp[tp.length-1]) && canDrop(tsb[ti], [d.id])) fits.push(tsb[ti]); }
+    }
+    if(fits.length === 1 && prefs.tap !== false){ doMove(d.pile, d.idx, fits[0]); render(); after(); return; }
+    if(fits.length && enterPick(d.pile, d.idx)) return;
+  }
   /* with tap-to-move off, a tap never moves a card by itself: it lights up
      where the card could go and waits for you to choose */
   if(!home && prefs.tap !== false && autoMove(d.pile, d.idx)){ render(); after(); return; }
@@ -2491,9 +2593,11 @@ window.addEventListener("blur", abortDrag);
 board.addEventListener("contextmenu", function(e){ e.preventDefault(); });
 
 function after(){
-  updateUI();
-  saveGame();
-  coachTick();
+  /* none of this housekeeping is allowed to stand between a finished hand and
+     its banner */
+  try{ updateUI(); }catch(e1){}
+  try{ saveGame(); }catch(e2){}
+  try{ coachTick(); }catch(e3){}
   if(isWon()){ onWin(); return; }
   /* once every remaining card can simply go home, it does - no button to find */
   if(!autoRunning && canAutoFinish()){ flash("Every card can go home from here \u2014 finishing the hand."); runAutoFinish(); return; }
@@ -2514,14 +2618,14 @@ var COACH = {
     { t:"Tap the face-down pile to turn a card.", glow:"stock", done:function(){ return S.piles.waste.length > 0 || S.moves > 0; } },
     { t:"Columns build downward in alternating colours \u2014 a black 6 on a red 7. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
     { t:"A tap picks the best spot for you. To choose the spot yourself, hold the card for a moment, or drag it.", next:true },
-    { t:"Stuck? A Joker stands in for any card. Tap JOKER, then tap a glowing spot.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
+    { t:"Stuck? A Joker stands in for any card. Tap JOKER and it takes the best open spot. Hold JOKER to choose the spot yourself.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
     { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
   ],
   freecell: [
     { t:"This is FreeCell. Every card is face up. The aim is the same: all four suits onto the piles at the top right, Ace up to King.", next:true },
     { t:"Columns build downward in alternating colours. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
     { t:"The four spaces at the top left are free cells. Each holds one card. A card with nowhere else to go parks there when you tap it \u2014 keep them empty when you can.", glow:"cells", next:true },
-    { t:"Stuck? A Joker stands in for any card. Tap JOKER, then tap a glowing spot.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
+    { t:"Stuck? A Joker stands in for any card. Tap JOKER and it takes the best open spot. Hold JOKER to choose the spot yourself.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
     { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
   ]
 };
@@ -2697,7 +2801,7 @@ function serializeGame(){
            daily:!!S.daily, dailyKey:S.dailyKey || 0,
            jokerAs:{ 52:S.jokerAs[52], 53:S.jokerAs[53] }, assisted:!!S.assisted,
            seed:S.seed, jokersUsed:S.jokersUsed || 0, hintsUsed:S.hintsUsed || 0,
-           undosUsed:S.undosUsed || 0, mult:S.mult || 0, wOpt:!!S.wOpt, replay:!!S.replay,
+           undosUsed:S.undosUsed || 0, guessUsed:S.guessUsed || 0, paidKey:S.paidKey || "", mult:S.mult || 0, wOpt:!!S.wOpt, replay:!!S.replay,
            scoring:S.scoring || "room", pts:S.pts || 0,
            elapsed:elapsed, hist:h, ts:Date.now() };
 }
@@ -2721,6 +2825,8 @@ function saveGame(){
 }
 function restoreGame(g){
   if(coach) stopCoach();            /* a real hand is coming back; the lesson is over */
+  if(S){ try{ cancelDemo(); }catch(e){} }
+  hintBusy = false; hintMemo = null; jokerPick = -1;
   var up = new Uint8Array(NC), gi;
   for(gi=0; gi<g.up.length && gi<NC; gi++) up[gi] = g.up[gi];
   var pil = clonePiles(g.piles);
@@ -2737,7 +2843,7 @@ function restoreGame(g){
         assisted:!!g.assisted, seed:g.seed || newSeed(),
         scoring:SCORING[g.scoring] ? g.scoring : "room", pts:g.pts || 0,
         jokersUsed:g.jokersUsed || 0, hintsUsed:g.hintsUsed || 0,
-        undosUsed:+g.undosUsed || 0, mult:(+g.mult > 0 && +g.mult <= 2) ? +g.mult : 0, wOpt:!!g.wOpt, replay:!!g.replay };
+        undosUsed:+g.undosUsed || 0, guessUsed:+g.guessUsed || 0, paidKey:typeof g.paidKey === "string" ? g.paidKey.slice(0, 80) : "", mult:(+g.mult > 0 && +g.mult <= 2) ? +g.mult : 0, wOpt:!!g.wOpt, replay:!!g.replay };
   history = (g.hist || []).map(function(x){
     var u = new Uint8Array(NC), j;
     for(j=0; j<x.up.length && j<NC; j++) u[j] = x.up[j];
@@ -2810,7 +2916,7 @@ function loadFelt(){
    in few moves is worth up to 500 more; time is a tiebreaker worth at most 200;
    and every kind of help costs - a Joker, a hint, an undo, a deal promised
    winnable. The bonus for harder rules follows the rules actually played. */
-var JOKER_COST = 250, HINT_COST = 40, UNDO_COST = 5, WIN_PTS = 480, TOP_N = 10, TOPJ_N = 5;
+var JOKER_COST = 250, HINT_COST = 40, GUESS_COST = 15, UNDO_COST = 5, WIN_PTS = 480, TOP_N = 10, TOPJ_N = 5;
 function effBonus(moves){ return Math.max(0, Math.min(500, (220 - (moves || 0)) * 5)); }
 function timeBonus(secs){ return Math.max(0, Math.min(200, 200 - Math.round((secs || 0) / 3))); }
 function ruleMult(variant, level, draw, limited){
@@ -2832,7 +2938,7 @@ function cardsHome(){
 function rawScore(){
   if(!S) return 0;
   var sc = cardsHome() * 10 - (S.jokersUsed || 0) * JOKER_COST - (S.hintsUsed || 0) * hintCost()
-         - (S.undosUsed || 0) * UNDO_COST;
+         - (S.guessUsed || 0) * GUESS_COST - (S.undosUsed || 0) * UNDO_COST;
   if(S.done && isWon()){
     sc += WIN_PTS;
     sc += effBonus(S.moves);
@@ -2887,7 +2993,7 @@ function boardFor(){
 function pushScore(){
   var a = stats[S.variant], b = boardFor(), list = (a[b.key] || []).slice();
   var e = { s:liveScore(), t:elapsed, m:S.moves, lv:S.level, dr:S.draw,
-            j:S.jokersUsed || 0, h:S.hintsUsed || 0, u:S.undosUsed || 0, w:S.wOpt ? 1 : 0,
+            j:S.jokersUsed || 0, h:S.hintsUsed || 0, g:S.guessUsed || 0, u:S.undosUsed || 0, w:S.wOpt ? 1 : 0,
             d:S.seed, ts:Date.now(), v:2 };
   var before = list.slice(), res = { kind:b.kind, cap:b.cap, had:before.length, rank:0, of:0, margin:0, best:false, bumped:false };
   list.push(e); list.sort(b.kind === "vegas" ? vegasSort : topSort);
@@ -2940,7 +3046,7 @@ function cleanTop(list, hi){
   if(!Array.isArray(list)) return [];
   return list.slice(0, 20).map(function(e){ e = e || {};
     return { s:num(e.s, hi || 2600, -1000), t:num(e.t, 864e2), m:num(e.m, 1e5), lv:LEVELS[e.lv] ? e.lv : "standard", dr:num(e.dr) === 3 ? 3 : 1,
-             j:num(e.j, 99), h:num(e.h, 999), u:num(e.u, 9999), w:e.w ? 1 : 0, v:e.v === 2 ? 2 : 0,
+             j:num(e.j, 99), h:num(e.h, 999), g:num(e.g, 999), u:num(e.u, 9999), w:e.w ? 1 : 0, v:e.v === 2 ? 2 : 0,
              d:num(e.d, 1e15), ts:stamp(e.ts) }; })
     /* nobody finishes a hand in under ten seconds */
     .filter(function(e){ return e.t >= 10; });
@@ -3138,7 +3244,19 @@ function onWin(){
   if(S.done) return;
   S.done = true; S.counted = true;
   stopTimer(); autoRunning = false; autoFast = false;
-  recordWin(); updateUI(); saveGame();
+  /* Whatever happens while the win is being recorded or dressed up, the banner
+     comes up: a finished table with nothing on it and no way forward is the
+     one outcome that must be impossible. */
+  try{ recordWin(); }catch(err){ lastWin = { tier:1, head:"Congratulations!", lines:[] }; }
+  try{ updateUI(); saveGame(); winBanner(); }catch(err2){}
+  showBanner();
+  try{ if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) startBounce(lastWin ? lastWin.tier : 1); }catch(err3){}
+}
+function showBanner(){
+  document.getElementById("winlayer").hidden = false;
+  document.getElementById("banner").hidden = false;
+}
+function winBanner(){
   var a = stats[S.variant], w = lastWin || { tier:1, head:"Congratulations!", lines:[] };
   sfx(w.tier >= 3 ? "win3" : w.tier === 2 ? "win2" : "win");
   var bn = document.getElementById("banner");
@@ -3171,7 +3289,8 @@ function onWin(){
   }
   if(S.scoring !== "room" && S.scoring){ /* no Jokers, hints or level multiplier in these */ } else {
   if(S.jokersUsed) br.push(["Jokers \u00d7" + S.jokersUsed, -S.jokersUsed * JOKER_COST]);
-  if(S.hintsUsed) br.push(["Hints \u00d7" + S.hintsUsed, -S.hintsUsed * hintCost()]);
+  if(S.hintsUsed) br.push(["Proven hints \u00d7" + S.hintsUsed, -S.hintsUsed * hintCost()]);
+  if(S.guessUsed) br.push(["Best-guess hints \u00d7" + S.guessUsed, -S.guessUsed * GUESS_COST]);
   if(S.undosUsed) br.push(["Undos \u00d7" + S.undosUsed, -S.undosUsed * UNDO_COST]);
   if(scoreMult() !== 1) br.push([(S.wOpt ? "Rules and winnable deal" : "Rules played") + " \u00d7" + (Math.round(scoreMult() * 1000) / 1000), liveScore() - Math.max(0, rawScore())]);
   }
@@ -3182,9 +3301,6 @@ function onWin(){
     return '<span>' + r[0] + '</span><b' + (r[1] < 0 ? ' class="neg"' : '') + '>'
       + (r[1] < 0 ? "" : "+") + r[1] + '</b>';
   }).join("");
-  document.getElementById("winlayer").hidden = false;
-  document.getElementById("banner").hidden = false;
-  if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) startBounce(w.tier);
 }
 function stopBounce(){
   if(braf) cancelAnimationFrame(braf);
@@ -3297,7 +3413,7 @@ function updateUI(){
   document.getElementById("rScore").textContent =
     (cardsHome() || S.scoring === "vegas") ? liveScore() : Math.max(0, liveScore());
   document.getElementById("undoBtn").disabled = !history.length || autoRunning || S.done;
-  document.getElementById("hintBtn").disabled = autoRunning || S.done;
+  document.getElementById("hintBtn").disabled = autoRunning || S.done || hintBusy;
   var jb = document.getElementById("jokerBtn");
   var jk = S.piles.joker ? S.piles.joker.length : 0;
   document.getElementById("jokerCount").textContent = jk;
@@ -3468,9 +3584,50 @@ function settleDeal(){
   for(j=0;j<NC;j++) cardEl[j].classList.remove("nofx");
 }
 
-document.getElementById("jokerBtn").onclick = function(){
-  if(jokerMode) exitJokerMode(); else enterJokerMode();
-};
+/* A tap on JOKER sends it to the best open spot by itself; hold JOKER and every
+   legal spot lights up to choose from - the same bargain as a card. The order:
+   an empty column first (it covers nothing), then the highest top card of a
+   column with nothing face-down in it, then the highest top card of a column
+   that still hides cards. */
+function jokerSpot(){
+  var list = jokerTargets(), ts = tabIds(), best = null, bestKey = -1, i, t, p, top, hidden, j, key;
+  var ok = {}; for(i=0;i<list.length;i++) ok[list[i].pile] = 1;
+  for(i=0;i<ts.length;i++){
+    t = ts[i]; if(!ok[t]) continue; p = S.piles[t];
+    if(!p.length) return t;
+    top = p[p.length-1]; if(isJokerCard(top)) continue;
+    hidden = false; for(j=0;j<p.length;j++) if(!S.up[p[j]]){ hidden = true; break; }
+    key = (hidden ? 0 : 100) + rankOf(top);
+    if(key > bestKey){ bestKey = key; best = t; }
+  }
+  return best;
+}
+function placeJokerAuto(){
+  if(!S || S.done || autoRunning || !S.piles.joker.length) return false;
+  jokerPick = -1;                       /* this is a Joker from the tray, whatever was picked up last */
+  var dest = jokerSpot();
+  if(!dest || !useJoker(dest)) return false;
+  render(); after();
+  prefs.jtip = (prefs.jtip || 0) + 1; try{ localStorage.setItem(PKEY, JSON.stringify(prefs)); }catch(e){}
+  if(prefs.jtip <= 3) flash("Joker placed. Hold JOKER to choose the spot yourself.");
+  return true;
+}
+(function(){
+  var jb = document.getElementById("jokerBtn"), jt = 0, held = false;
+  jb.addEventListener("pointerdown", function(){
+    held = false; clearTimeout(jt);
+    jt = setTimeout(function(){ held = true; if(!jokerMode) enterJokerMode(); }, HOLD_MS);
+  });
+  var end = function(){ clearTimeout(jt); };
+  jb.addEventListener("pointerup", end); jb.addEventListener("pointercancel", end); jb.addEventListener("pointerleave", end);
+  jb.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+  jb.onclick = function(){
+    if(held){ held = false; return; }
+    if(jokerMode){ exitJokerMode(); return; }
+    /* with tap-to-move switched off, a tap never moves anything by itself */
+    if(prefs.tap === false || !placeJokerAuto()) enterJokerMode();
+  };
+})();
 document.getElementById("newBtn").onclick = function(){
   confirmDiscard("Dealing again", function(){ deal(S.variant, playLevel()); });
 };
@@ -3480,7 +3637,6 @@ document.getElementById("finishBtn").onclick = function(){ runAutoFinish(); };
 document.getElementById("tab-klondike").onclick = function(){ switchTo("klondike"); };
 document.getElementById("tab-freecell").onclick = function(){ switchTo("freecell"); };
 document.getElementById("levelBtn").onclick = function(){ openLevels(); };
-document.getElementById("winClose").onclick = function(){ document.getElementById("banner").hidden = true; };
 document.getElementById("winReplay").onclick = function(){ replayDeal(); };
 document.getElementById("winNew").onclick = function(){ deal(S.variant, playLevel()); };
 
@@ -3538,12 +3694,39 @@ window.addEventListener("popstate", function(){
     if(selfPops === 0) while(pendPush > 0){ pendPush--; try{ window.history.pushState({ cr:Date.now() }, ""); }catch(e){} }
     return;
   }
+  if(leaving) return;                       /* our own walk back to the way out */
   var sheets = document.querySelectorAll(".sheet");
-  if(!sheets.length) return;
+  if(!sheets.length){ askLeave(); return; }
   var top = sheets[sheets.length-1];
   top.dataset.viaPop = "1";
   top.remove();
 });
+/* Back, with nothing open, used to drop straight out of the game. One spare
+   step is kept in the history so that Back lands here first and can ask. The
+   hand is saved after every move anyway; leaving saves it once more with the
+   clock. A web page is not allowed to shut an installed app by itself on every
+   phone, so if closing does not work the way out is left one Back away. */
+var leaving = false;
+function armBack(){ try{ window.history.pushState({ cr:"root" }, ""); }catch(e){} }
+function askLeave(){
+  armBack();
+  openSheet('<h2>Leave the game?</h2>'
+    + '<p class="sub">' + (S && !S.done && S.moves > 0 ? 'Your hand is saved exactly as it stands, ' + S.moves + ' moves in. It will be waiting when you come back.' : 'Your record is saved.') + '</p>'
+    + '<div class="rowbtns"><button class="btn gold" data-close>Keep playing</button><button class="btn" id="leaveGo">Leave</button></div>');
+  var sh = document.querySelector(".sheet:last-of-type");
+  sh.querySelector("#leaveGo").onclick = function(){
+    try{ saveGame(); saveStats(); }catch(e){}
+    leaving = true;
+    sh.dataset.viaPop = "1"; sh.remove();
+    try{ window.close(); }catch(e){}
+    try{ window.history.go(-2); }catch(e){}
+    flash("Saved. Press Back once more to leave.");
+  };
+}
+window.addEventListener("pointerdown", function(){
+  /* still here and playing again: put the question back in front of Back */
+  if(leaving){ leaving = false; armBack(); }
+}, true);
 var sheetPaused = false;
 function openSheet(html){
   var s = document.createElement("div");
@@ -3627,7 +3810,8 @@ function boardRows(top, empty){
   return top.length
     ? top.map(function(e, i){
         var marks = (e.j ? '<span title="Jokers">J\u00d7' + e.j + '</span> ' : '')
-                  + (e.h ? '<span title="Hints">H\u00d7' + e.h + '</span> ' : '')
+                  + (e.h ? '<span title="Proven hints">H\u00d7' + e.h + '</span> ' : '')
+                  + (e.g ? '<span title="Best-guess hints">G\u00d7' + e.g + '</span> ' : '')
                   + (e.u ? '<span title="Undos">U\u00d7' + e.u + '</span> ' : '')
                   + (e.w ? '<span title="Winnable-only deal">W</span>' : '');
         /* an entry written by Version 8 carries no level; Standard is what
@@ -3734,7 +3918,7 @@ function openTheme(){
     this.classList.add("on");
   };
 }
-var VERSION = "26";
+var VERSION = "27";
 function openSettings(){
   var H = function(t){ return '<b class="sgh">' + t + '</b>'; };
   var seg = function(key, opts){
@@ -3831,18 +4015,18 @@ function openHelp(){
     + '<li><b>Tap a card</b> to send it to the best legal spot — foundation first, then a column.</li>'
     + '<li><b>Hold a card</b> for a moment and every legal spot lights up; tap one to send it there \u2014 handy when a tap would have chosen a different column, or does nothing at all.</li>'
     + '<li><b>Drag</b> a card or a run to place it exactly where you want.</li>'
-    + '<li>A card that has gone home stays home when you tap it. If you really need it back, drag it or hold it.</li>'
+    + '<li>Tap the top card of a finished pile to bring it back onto a column card it fits on. It never drops into an empty column or a free cell that way \u2014 drag it or hold it for those.</li>'
     + '<li>The stock shows how many cards are left in it, and on Hard how many trips back through it remain.</li>'
     + '<li>Hints skip moves that change nothing — sliding a run from under one card onto its identical twin is how you go round in circles.</li>'
     + '<li><b>Settings</b>, under the menu, sets how fast the cards move \u2014 Relaxed, Normal, Fast or Instant.</li>'
-    + '<li><b>Undo</b> is unlimited. <b>Hint</b> plays the move out in slow motion, then puts the cards back \u2014 press it again for the next idea, or tap the board to stop it.</li>'
+    + '<li><b>Undo</b> is unlimited. <b>Hint</b> looks for a line that wins from where you are. If it finds one it shows the first move and says it is proven; if it cannot find one in time it says so and shows its best guess, at a lower price. Asking again without moving costs nothing more.</li>'
     + '<li>When every remaining card can simply go home, the hand <b>finishes itself</b>. A Joker still sitting on a column steps back to the tray to let it happen.</li>'
     + '<li>Foundations are locked to a suit — the marked pile is the only one that takes that suit.</li>'
     + '<li>Keys: <b>U</b> undo \u00b7 <b>H</b> hint \u00b7 <b>N</b> new deal \u00b7 <b>Space</b> turn the stock \u00b7 <b>Esc</b> close a panel or cancel a choice.</li>'
     + '</ul>'
     + '<b>Scoring</b><ul>'
     + '<li>Card Room scoring rewards skill. A win is worth 1,000. Playing it in few moves adds up to 500 (5 for every move under 220). Time is only a tiebreaker: up to 200, gone after ten minutes.</li>'
-    + '<li>Help costs points: 250 for each Joker, 40 for each hint, 5 for each undo, and a tenth off the score of a Standard or Hard hand that the Winnable-only switch proved winnable. Easy hands are always proven and already score \u00d70.75.</li>'
+    + '<li>Help costs points: 250 for each Joker, 40 for a proven hint, 15 for a best-guess hint, 5 for each undo, and a tenth off the score of a Standard or Hard hand that the Winnable-only switch proved winnable. Easy hands are always proven and already score \u00d70.75.</li>'
     + '<li>Harder rules multiply the score: turning three cards \u00d71.25, limited trips through the stock \u00d71.2, Easy \u00d70.75.</li>'
     + '<li>Your ten best clean wins make the board. Wins with a Joker have a board of their own. Only the first play of a deal can take a place; a replayed deal still counts as a win.</li>'
     + '<li>Classic and Vegas scoring, under Settings, are the traditional tables and keep their own lists.</li>'
@@ -3859,7 +4043,7 @@ function openHelp(){
     + '<li>It is kept on its own line with its own streak, so it never moves your ordinary record.</li>'
     + '</ul>'
     + '<b>Jokers</b><ul>'
-    + '<li>Two per deal on any level, or none \u2014 your choice under Settings. Classic and Vegas scoring never have them. Tap <b>Joker</b>, then tap any glowing spot. It stays a Joker and counts as whatever card is needed there.</li>'
+    + '<li>Two per deal on any level, or none \u2014 your choice under Settings. Classic and Vegas scoring never have them. Tap <b>Joker</b> and it takes the best open spot: an empty column, else the highest top card of a column with nothing face-down, else the highest top card of any column. Hold <b>Joker</b> to choose the spot yourself, including a finished pile. It stays a Joker and counts as whatever card is needed there.</li>'
     + '<li>It is wild in both directions. It goes on any face-up card, an Ace included, or an empty column \u2014 and <b>any</b> card can be placed on top of it, whatever its rank or colour. A run can even carry straight through it.</li>'
     + '<li>A Joker is never used up. Tap it or drag it to pick it up again. It only moves when nothing is sitting on top of it.</li>'
     + '<li>Tapping a card never drops it on a Joker by itself \u2014 hold the card and pick the Joker, or drag it there, so you cannot bury it by accident.</li>'
@@ -3975,6 +4159,7 @@ function welcome(resumed){
   if(ws) ws.querySelector("#wGuide").onclick = function(){ startCoach("klondike"); };
 }
 function boot(){
+  armBack();
   loadFelt(); loadPrefs(); loadLevelPref(); loadStats(); loadGames();
   buildCards();
   var g = null, ks = ["klondike","freecell"], gi, c;
