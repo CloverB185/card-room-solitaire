@@ -336,6 +336,23 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
 html,body,#app{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 textarea,input{-webkit-user-select:text;user-select:text}
 
+.wintag{margin:2px 0 6px;font-size:13px;line-height:1.45;color:var(--bone);font-weight:600}
+#banner[data-tier="2"] h1{color:#ffd45c}
+#banner[data-tier="2"]{border-color:#ffd45c;box-shadow:0 0 0 1px rgba(255,212,92,.5),0 18px 50px rgba(0,0,0,.6)}
+#banner[data-tier="3"]{border-color:#ffd45c;box-shadow:0 0 0 2px #ffd45c,0 0 46px 8px rgba(255,212,92,.45),0 18px 50px rgba(0,0,0,.6);animation:bestGlow 1.6s ease-in-out infinite}
+#banner[data-tier="3"] h1{font-size:34px;background:linear-gradient(100deg,#fff3c4,#ffd45c 45%,#f0a92a);-webkit-background-clip:text;background-clip:text;color:transparent}
+#banner[data-tier="3"] h1::before,#banner[data-tier="3"] h1::after{content:"\2605";color:#ffd45c;-webkit-text-fill-color:#ffd45c;margin:0 .3em;font-size:.7em;vertical-align:.1em}
+#banner[data-tier="3"] .bigscore{color:#ffd45c}
+@keyframes bestGlow{50%{box-shadow:0 0 0 2px #fff3c4,0 0 64px 14px rgba(255,212,92,.6),0 18px 50px rgba(0,0,0,.6)}}
+@media (prefers-reduced-motion:reduce){#banner[data-tier="3"]{animation:none}}
+@media (max-width:480px){#banner[data-tier="3"] h1{font-size:26px}}
+#verLine{font-size:15px;color:var(--bone);font-weight:600;margin-bottom:2px}
+
+/* However long the banner grows (help lines, record lines, a short sideways
+   screen), its three buttons stay in view at the bottom of it. */
+#banner .rowbtns{position:sticky;bottom:-18px;margin:8px -8px -18px;padding:10px 8px 18px;background:linear-gradient(to bottom,rgba(7,18,15,0),#07120f 30%)}
+@media (max-height:460px){ .banner h1{font-size:20px;margin:0} #banner[data-tier="3"] h1{font-size:22px} .bigscore{font-size:30px} #winmeta{margin:2px 0} .wintag{margin:0 0 2px;font-size:12px} }
+
 /* ---------- overlays ---------- */
 .sheet{position:absolute;inset:0;background:rgba(4,12,10,.72);backdrop-filter:blur(3px);
   display:flex;align-items:flex-start;justify-content:center;z-index:9000;padding:16px;
@@ -486,6 +503,7 @@ textarea,input{-webkit-user-select:text;user-select:text}
     <div id="winlayer" hidden><canvas id="bounce"></canvas>
       <div class="banner" id="banner">
         <h1>Game won</h1>
+        <div class="wintag" id="wintag" hidden></div>
         <div class="bigscore" id="winscore">0</div>
         <p id="winmeta"></p>
         <div class="sbreak" id="winbreak"></div>
@@ -641,16 +659,16 @@ function cellIds(lvl, v){
    table. It is fixed for the hand it starts: changing it deals a fresh one. */
 var GSCHEMA = 2;
 var LEVELS = {
-  easy:     { id:"easy",     name:"Easy",     draw:1, redeals:Infinity, jokers:2, hint:8,  mult:0.75, cells:4, freeCarry:true,  verify:true  },
-  standard: { id:"standard", name:"Standard", draw:1, redeals:Infinity, jokers:2, hint:15, mult:1.0,  cells:4, freeCarry:false, verify:false },
-  hard:     { id:"hard",     name:"Hard",     draw:3, redeals:2,        jokers:0, hint:30, mult:1.5,  cells:3, freeCarry:false, verify:false }
+  easy:     { id:"easy",     name:"Easy",     draw:1, redeals:Infinity, jokers:2, hint:40, mult:0.75, cells:4, freeCarry:true,  verify:true  },
+  standard: { id:"standard", name:"Standard", draw:1, redeals:Infinity, jokers:2, hint:40, mult:1.0,  cells:4, freeCarry:false, verify:false },
+  hard:     { id:"hard",     name:"Hard",     draw:3, redeals:2,        jokers:0, hint:40, mult:1.5,  cells:3, freeCarry:false, verify:false }
 };
 var LEVEL_ORDER = ["easy","standard","hard"];
 var LKEY = "cardroom.level.v1";
 var levelPref = "standard";
 function lvOf(id){ return LEVELS[id] || LEVELS.standard; }
 function LV(){ return lvOf(S ? S.level : levelPref); }
-function hintCost(){ return LV().hint; }
+function hintCost(){ return HINT_COST; }
 function loadLevelPref(){
   try{ var r = localStorage.getItem(LKEY); if(r && LEVELS[r]) levelPref = r; }catch(e){}
 }
@@ -760,7 +778,9 @@ function newGame(variant, level, seed, opts){
         scoring:d.scoring, pts:d.scoring === "vegas" ? -52 : 0,
         piles:d.piles, up:d.up, moves:0, redeals:0, redealsLeft:d.redealsLeft,
         done:false, counted:false, jokerAs:{ 52:-1, 53:-1 }, assisted:false,
-        jokersUsed:0, hintsUsed:0, verified:!!opts.verified,
+        jokersUsed:0, hintsUsed:0, undosUsed:0, verified:!!opts.verified,
+        mult:ruleMult(variant, level, d.draw, d.redealsLeft !== null && d.redealsLeft !== undefined && isFinite(d.redealsLeft)),
+        wOpt:!!opts.wOpt, replay:!!opts.replay,
         daily:!!opts.daily, dailyKey:opts.daily ? (opts.dailyKey || dayKey()) : 0 };
   if(opts.guided) S.guided = true;
   deadShown = false; stuckShown = false; stallTold = false; jokerMode = false;
@@ -781,7 +801,7 @@ function pushHistory(){
   if(history.length > 400) history.shift();
 }
 function undo(){
-  if(!history.length || autoRunning) return;
+  if(!history.length || autoRunning || (S && S.done)) return;      /* a won hand is finished; there is nothing to take back */
   var h = history.pop();
   sfx("undo");
   S.piles = h.piles; S.up = h.up; S.moves = h.moves; S.redeals = h.redeals;
@@ -795,6 +815,9 @@ function undo(){
     S.jokersUsed = h.jokersUsed;
     S.hintsUsed = Math.max(S.hintsUsed || 0, h.hintsUsed || 0);
   }
+  /* taking a move back is help, and is counted; like a hint it never rewinds */
+  S.undosUsed = (S.undosUsed || 0) + 1;
+  if(coach) setTimeout(function(){ if(coach) glowCoach(); }, 0);   /* light the right card again once the table is redrawn */
   deadShown = false; stuckShown = false; stallTold = false; jokerMode = false;
   paintCard(52); paintCard(53);
   lastMove = null; clearHints(); render(); updateUI(); saveGame();
@@ -1956,10 +1979,11 @@ function tone(c, t, freq, dur, vol){
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
 }
-var BUZZ = { move:8, home:12, flip:0, stock:6, undo:6, deal:0, joker:[10,40,14], win:[18,60,18,60,40], no:[4,30,4] };
+var BUZZ = { move:8, home:12, flip:0, stock:6, undo:6, deal:0, joker:[10,40,14], win:[18,60,18,60,40], no:[4,30,4],
+             win2:[25,60,25,60,25,60,70], win3:[40,50,40,50,40,50,40,50,140] };
 function sfx(name, n){
   if(document.hidden) return;
-  var now = Date.now(), gap = (name === "win" || name === "deal" || name === "joker") ? 0 : (autoRunning ? 70 : 40);
+  var now = Date.now(), gap = (/^win/.test(name) || name === "deal" || name === "joker") ? 0 : (autoRunning ? 70 : 40);
   if(now - sfxLast < gap) return;
   sfxLast = now;
   if(prefs.haptic && touched && BUZZ[name] && navigator.vibrate){ try{ navigator.vibrate(BUZZ[name]); }catch(e){} sfxLog.buzz = (sfxLog.buzz || 0) + 1; }
@@ -1978,12 +2002,21 @@ function sfx(name, n){
     else if(name === "joker"){ tone(c, t, 523, 0.12, 0.05); tone(c, t + 0.09, 784, 0.18, 0.05); }
     else if(name === "deal"){ for(i=0;i<9;i++) noiseBurst(c, t + i*0.055, 0.04, 2300 + i*60, 1, 0.09); }
     else if(name === "win"){ [523, 659, 784, 1047].forEach(function(f, k){ tone(c, t + k*0.13, f, 0.42, 0.06); }); }
+    else if(name === "win2"){ [523, 659, 784, 1047, 1319, 1568].forEach(function(f, k){ tone(c, t + k*0.11, f, 0.5, 0.06); }); }
+    else if(name === "win3"){
+      /* three rising chords and a high sparkle: unmistakably not the ordinary win */
+      [[392, 494, 587], [440, 554, 659], [523, 659, 784, 1047]].forEach(function(ch, k){
+        ch.forEach(function(f){ tone(c, t + k*0.26, f, k === 2 ? 1.1 : 0.34, 0.045); }); });
+      [2093, 2637, 3136, 2637, 3136, 4186].forEach(function(f, k){ tone(c, t + 0.78 + k*0.09, f, 0.22, 0.03); });
+    }
   }catch(e){}
 }
 window.addEventListener("pointerdown", function(e){
   touched = true;
   /* anywhere on the screen, not just the felt: the hand is won, get on with it */
   if(S && autoRunning && !S.done && !(e.target && e.target.closest && e.target.closest(".sheet,button"))) autoFast = true;
+  /* one tap clears the confetti; the banner and its buttons are untouched */
+  if(confetti.length && !(e.target && e.target.closest && e.target.closest("button"))){ confetti = []; confT.forEach(clearTimeout); confT = []; }
 }, true);
 document.addEventListener("visibilitychange", function(){ if(actx){ try{ if(document.hidden) actx.suspend(); else actx.resume(); }catch(e){} } });
 function savePrefs(){ try{ localStorage.setItem(PKEY, JSON.stringify(prefs)); }catch(e){} applySpeed(); }
@@ -2664,6 +2697,7 @@ function serializeGame(){
            daily:!!S.daily, dailyKey:S.dailyKey || 0,
            jokerAs:{ 52:S.jokerAs[52], 53:S.jokerAs[53] }, assisted:!!S.assisted,
            seed:S.seed, jokersUsed:S.jokersUsed || 0, hintsUsed:S.hintsUsed || 0,
+           undosUsed:S.undosUsed || 0, mult:S.mult || 0, wOpt:!!S.wOpt, replay:!!S.replay,
            scoring:S.scoring || "room", pts:S.pts || 0,
            elapsed:elapsed, hist:h, ts:Date.now() };
 }
@@ -2702,7 +2736,8 @@ function restoreGame(g){
         jokerAs:{ 52:g.jokerAs ? g.jokerAs[52] : -1, 53:g.jokerAs ? g.jokerAs[53] : -1 },
         assisted:!!g.assisted, seed:g.seed || newSeed(),
         scoring:SCORING[g.scoring] ? g.scoring : "room", pts:g.pts || 0,
-        jokersUsed:g.jokersUsed || 0, hintsUsed:g.hintsUsed || 0 };
+        jokersUsed:g.jokersUsed || 0, hintsUsed:g.hintsUsed || 0,
+        undosUsed:+g.undosUsed || 0, mult:(+g.mult > 0 && +g.mult <= 2) ? +g.mult : 0, wOpt:!!g.wOpt, replay:!!g.replay };
   history = (g.hist || []).map(function(x){
     var u = new Uint8Array(NC), j;
     for(j=0; j<x.up.length && j<NC; j++) u[j] = x.up[j];
@@ -2771,7 +2806,21 @@ function loadFelt(){
 
 /* Score: ten a card home, a completion bonus, and bonuses for speed and for
    playing tight - minus what the help cost. Jokers are expensive on purpose. */
-var JOKER_COST = 150, HINT_COST = 15;   /* HINT_COST is the Standard figure; see hintCost() */
+/* Card Room scoring is a score for skill. Winning is worth 1000; playing it
+   in few moves is worth up to 500 more; time is a tiebreaker worth at most 200;
+   and every kind of help costs - a Joker, a hint, an undo, a deal promised
+   winnable. The bonus for harder rules follows the rules actually played. */
+var JOKER_COST = 250, HINT_COST = 40, UNDO_COST = 5, WIN_PTS = 480, TOP_N = 10, TOPJ_N = 5;
+function effBonus(moves){ return Math.max(0, Math.min(500, (220 - (moves || 0)) * 5)); }
+function timeBonus(secs){ return Math.max(0, Math.min(200, 200 - Math.round((secs || 0) / 3))); }
+function ruleMult(variant, level, draw, limited){
+  if(variant !== "klondike") return lvOf(level).mult;
+  return (level === "easy" ? 0.75 : 1) * (draw === 3 ? 1.25 : 1) * (limited ? 1.2 : 1);
+}
+function scoreMult(){
+  var m = S.mult || ruleMult(S.variant, S.level, S.draw, S.level === "hard");
+  return m * (S.wOpt ? 0.9 : 1);
+}
 function cardsHome(){
   var i, t = 0;
   for(i=0;i<4;i++) t += S.piles["f"+i].length;
@@ -2782,11 +2831,12 @@ function cardsHome(){
    bug rather than as a difficulty bonus. */
 function rawScore(){
   if(!S) return 0;
-  var sc = cardsHome() * 10 - (S.jokersUsed || 0) * JOKER_COST - (S.hintsUsed || 0) * hintCost();
+  var sc = cardsHome() * 10 - (S.jokersUsed || 0) * JOKER_COST - (S.hintsUsed || 0) * hintCost()
+         - (S.undosUsed || 0) * UNDO_COST;
   if(S.done && isWon()){
-    sc += 250;
-    sc += Math.max(0, 700 - elapsed * 2);
-    sc += Math.max(0, (250 - S.moves) * 2);
+    sc += WIN_PTS;
+    sc += effBonus(S.moves);
+    sc += timeBonus(elapsed);
   }
   return sc;
 }
@@ -2797,7 +2847,7 @@ function liveScore(){
     if(S.done && isWon() && elapsed > 30) b += Math.round(700000 / elapsed);
     return b;
   }
-  return Math.round(rawScore() * LV().mult);
+  return Math.max(0, Math.round(rawScore() * scoreMult()));
 }
 var SCORING = { room:{ name:"Card Room", key:"top" }, classic:{ name:"Classic", key:"topClassic" }, vegas:{ name:"Vegas", key:"topVegas" } };
 function topKey(){ return (SCORING[S.scoring] || SCORING.room).key; }
@@ -2809,26 +2859,50 @@ function blank(){ return { played:0, won:0, assisted:0, best:0, bestMoves:0,
                            streak:0, bestStreak:0, updated:0, top:[],
                            daily:blankDaily() }; }
 /* A leaderboard is a union across devices, never "whichever record is newer" */
-function mergeTop(a, b){
+/* Equal scores keep the order they were made in, so a tie can never push an
+   earlier score down or off. Vegas is the one exception: every win there is
+   the same figure, so the faster one leads. */
+function topSort(x, y){ return ((y.s || 0) - (x.s || 0)) || ((x.ts || 0) - (y.ts || 0)); }
+function vegasSort(x, y){ return ((y.s || 0) - (x.s || 0)) || ((x.t || 0) - (y.t || 0)) || ((x.ts || 0) - (y.ts || 0)); }
+function mergeTop(a, b, cap, sorter){
   var all = (a || []).concat(b || []), seen = {}, out = [], i, k;
-  all.sort(function(x, y){ return (y.s || 0) - (x.s || 0); });
+  all.sort(sorter || topSort);
   for(i=0;i<all.length;i++){
     k = (all[i].ts || 0) + ":" + (all[i].s || 0) + ":" + (all[i].d || 0);
     if(seen[k]) continue;
     seen[k] = 1; out.push(all[i]);
-    if(out.length >= 5) break;
+    if(out.length >= (cap || TOP_N)) break;
   }
   return out;
 }
-function pushScore(){
-  var a = stats[S.variant], k = topKey();
-  if(!a[k]) a[k] = [];
-  a[k].push({ s:liveScore(), t:elapsed, m:S.moves, lv:S.level, dr:S.draw,
-              j:S.jokersUsed || 0, h:S.hintsUsed || 0, d:S.seed, ts:Date.now() });
-  /* each way of scoring keeps its own top five - the figures are not comparable */
-  a[k].sort(function(x, y){ return y.s - x.s; });
-  a[k] = a[k].slice(0, 5);
+/* Which board a win belongs on. A clean Card Room win and one made with a
+   Joker are different achievements, so they are ranked apart; Classic and
+   Vegas each keep their own list because the figures are not comparable. */
+function boardFor(){
+  if(S.scoring === "classic" || S.scoring === "vegas") return { key:topKey(), cap:TOP_N, kind:S.scoring };
+  return S.assisted ? { key:"topJ", cap:TOPJ_N, kind:"joker" } : { key:"top", cap:TOP_N, kind:"clean" };
 }
+/* Adds the win to its board and reports what happened, judged against the
+   board as it stood BEFORE this win went in. */
+function pushScore(){
+  var a = stats[S.variant], b = boardFor(), list = (a[b.key] || []).slice();
+  var e = { s:liveScore(), t:elapsed, m:S.moves, lv:S.level, dr:S.draw,
+            j:S.jokersUsed || 0, h:S.hintsUsed || 0, u:S.undosUsed || 0, w:S.wOpt ? 1 : 0,
+            d:S.seed, ts:Date.now(), v:2 };
+  var before = list.slice(), res = { kind:b.kind, cap:b.cap, had:before.length, rank:0, of:0, margin:0, best:false, bumped:false };
+  list.push(e); list.sort(b.kind === "vegas" ? vegasSort : topSort);
+  var pos = list.indexOf(e);
+  res.bumped = list.length > b.cap && pos < b.cap;
+  a[b.key] = list.slice(0, b.cap);
+  res.rank = pos < b.cap ? pos + 1 : 0; res.of = a[b.key].length;
+  if(pos === 0 && before.length){
+    res.margin = e.s - before[0].s;
+    /* a tie is not a new best - except on Vegas, where every win scores the same and the faster one leads */
+    res.best = e.s > before[0].s || (b.kind === "vegas" && e.s === before[0].s && e.t < before[0].t);
+  }
+  return res;
+}
+function ordinal(n){ var v = n % 100, s = ["th","st","nd","rd"]; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 function loadStats(){
   stats = { klondike:blank(), freecell:blank() };
   try{
@@ -2862,11 +2936,12 @@ function migrateStats(o){
    doctored record cannot carry anything but figures. */
 function num(x, hi, lo){ x = Math.round(+x); if(!isFinite(x)) return 0; return Math.max(lo || 0, Math.min(hi || 1e6, x)); }
 function stamp(x){ return num(x, Date.now() + 864e5); }
-function cleanTop(list){
+function cleanTop(list, hi){
   if(!Array.isArray(list)) return [];
   return list.slice(0, 20).map(function(e){ e = e || {};
-    return { s:num(e.s, 20000, -1000), t:num(e.t, 864e2), m:num(e.m, 1e5), lv:LEVELS[e.lv] ? e.lv : "standard", dr:num(e.dr) === 3 ? 3 : 1,
-             j:num(e.j, 99), h:num(e.h, 999), d:num(e.d, 1e15), ts:stamp(e.ts) }; })
+    return { s:num(e.s, hi || 2600, -1000), t:num(e.t, 864e2), m:num(e.m, 1e5), lv:LEVELS[e.lv] ? e.lv : "standard", dr:num(e.dr) === 3 ? 3 : 1,
+             j:num(e.j, 99), h:num(e.h, 999), u:num(e.u, 9999), w:e.w ? 1 : 0, v:e.v === 2 ? 2 : 0,
+             d:num(e.d, 1e15), ts:stamp(e.ts) }; })
     /* nobody finishes a hand in under ten seconds */
     .filter(function(e){ return e.t >= 10; });
 }
@@ -2881,7 +2956,19 @@ function cleanStats(o){
        limits are: clean + Joker wins <= hands played, streaks <= hands played */
     b.won = Math.min(b.won, b.played); b.assisted = Math.min(b.assisted, b.played - b.won);
     b.streak = Math.min(b.streak, b.played); b.bestStreak = Math.min(b.bestStreak, b.played);
-    b.top = cleanTop(b.top); b.topClassic = cleanTop(b.topClassic); b.topVegas = cleanTop(b.topVegas);
+    b.top = cleanTop(b.top); b.topClassic = cleanTop(b.topClassic, 30000); b.topVegas = cleanTop(b.topVegas, 208);
+    /* Scores written before Version 26 used the old speed-heavy formula. Each
+       is worked out again from its own time, moves and help under the skill
+       formula, once, and Joker wins move to their own board. Undos were not
+       counted then, so they convert as none. */
+    var all = b.top.concat(cleanTop(b.topJ)).map(function(e){
+      if(e.v === 2) return e;
+      e.s = Math.max(0, Math.round((1000 + effBonus(e.m) + timeBonus(e.t) - e.j * JOKER_COST - e.h * HINT_COST)
+                                   * ruleMult(v, e.lv, e.dr, e.lv === "hard")));
+      e.v = 2; return e;
+    });
+    b.top = all.filter(function(e){ return !e.j; }).sort(topSort).slice(0, TOP_N);
+    b.topJ = all.filter(function(e){ return e.j; }).sort(topSort).slice(0, TOPJ_N);
     var d = b.daily; if(d && typeof d === "object"){ ["played","won","streak","bestStreak"].forEach(function(k){ d[k] = num(d[k]); });
       d.best = num(d.best, 20000); d.lastWon = num(d.lastWon, 99999999); d.lastPlayed = num(d.lastPlayed, 99999999); d.updated = stamp(d.updated);
       d.won = Math.min(d.won, d.played); d.streak = Math.min(d.streak, d.played); d.bestStreak = Math.min(d.bestStreak, d.played); } else delete b.daily;
@@ -2898,8 +2985,9 @@ function mergeStats(o){
     mergeDaily(a, b.daily);
     a.bestStreak = Math.max(a.bestStreak || 0, b.bestStreak || 0);
     a.top = mergeTop(a.top, b.top);
+    a.topJ = mergeTop(a.topJ, b.topJ, TOPJ_N);
     a.topClassic = mergeTop(a.topClassic, b.topClassic);
-    a.topVegas = mergeTop(a.topVegas, b.topVegas);
+    a.topVegas = mergeTop(a.topVegas, b.topVegas, TOP_N, vegasSort);
     if(b.best) a.best = a.best ? Math.min(a.best, b.best) : b.best;
     if(b.bestMoves) a.bestMoves = a.bestMoves ? Math.min(a.bestMoves, b.bestMoves) : b.bestMoves;
     /* Counts only ever go up and nothing in the game resets them, so the
@@ -2970,20 +3058,50 @@ function initCloud(){
 }
 /* A Joker changes what a win means, so an assisted win is counted on its own
    line and never touches the streak, the best time or the best move count. */
+var lastWin = null;
 function recordWin(){
-  if(S.guided) return;           /* the guided hand is practice; it never touches the record */
+  var w = lastWin = { tier:1, head:"Congratulations!", lines:[] };
+  if(S.guided){ w.tier = 0; w.head = "Well played"; w.lines.push("A practice hand \u2014 nothing is counted."); return; }   /* the guided hand never touches the record */
   var a = stats[S.variant];
   if(S.daily){ recordDailyWin(a); return; }
+  var winsBefore = (stats.klondike.won || 0) + (stats.klondike.assisted || 0) + (stats.freecell.won || 0) + (stats.freecell.assisted || 0);
+  var cleanBefore = a.won || 0;
   a.played++; a.updated = Date.now();
-  pushScore();
+  var r = S.replay ? null : pushScore();
   if(S.assisted){
     a.assisted = (a.assisted || 0) + 1;
   } else {
     a.won++; a.streak++;
     a.bestStreak = Math.max(a.bestStreak, a.streak);
-    if(elapsed > 0) a.best = a.best ? Math.min(a.best, elapsed) : elapsed;
-    a.bestMoves = a.bestMoves ? Math.min(a.bestMoves, S.moves) : S.moves;
+    if(!S.replay){
+      var hadT = a.best, hadM = a.bestMoves;
+      if(elapsed > 0 && (!hadT || elapsed < hadT)){ a.best = elapsed; if(hadT) w.fast = hadT - elapsed; }
+      if(!hadM || S.moves < hadM){ a.bestMoves = S.moves; if(hadM) w.few = hadM - S.moves; }
+    }
   }
+  /* What kind of win was it? Decided here, once, from the record as it stood
+     before this hand. The first win of all is simply the first win; the
+     bigger moments only begin once there is something real to beat. */
+  if(S.replay){
+    w.lines.push("A replayed deal \u2014 it counts as a win, but not for the board.");
+  } else if(!winsBefore){
+    w.head = "First win!";
+  } else {
+    var name = r.kind === "joker" ? "Joker board" : r.kind === "clean" ? "board" : SCORING[S.scoring].name + " board";
+    if(r.best && r.had >= 3){
+      if(r.kind === "joker"){ w.tier = 2; w.head = "Best Joker win yet!"; }
+      else { w.tier = 3; w.head = "New personal best!"; }
+      w.lines.push(r.margin > 0 ? "Beat your record by " + r.margin : "Your fastest yet at this score");
+    } else if(r.bumped){
+      w.tier = 2; w.head = "Top-" + (r.cap === TOP_N ? "ten" : "five") + " score!";
+    }
+    if(r.rank) w.lines.push(ordinal(r.rank) + " of " + r.of + " on your " + name);
+    if(w.fast){ w.lines.push("Fastest win yet \u2014 " + w.fast + (w.fast === 1 ? " second" : " seconds") + " quicker");
+                if(w.tier < 2 && cleanBefore >= 3){ w.tier = 2; w.head = "Fastest win yet!"; } }
+    if(w.few){ w.lines.push("Fewest moves yet \u2014 " + w.few + " fewer");
+               if(w.tier < 2 && cleanBefore >= 3){ w.tier = 2; w.head = "Fewest moves yet!"; } }
+  }
+  if(S.assisted) w.lines.push("Won with a Joker");
   saveStats();
 }
 /* The daily hand is kept on its own line. It is one hand a day, so it is not
@@ -3020,13 +3138,16 @@ function onWin(){
   if(S.done) return;
   S.done = true; S.counted = true;
   stopTimer(); autoRunning = false; autoFast = false;
-  sfx("win");
   recordWin(); updateUI(); saveGame();
-  var a = stats[S.variant];
-  document.querySelector(".banner h1").textContent = S.assisted ? "Game won with help" : "Game won";
-  var tl = a[topKey()] || [];
-  var rank = tl.findIndex ? tl.findIndex(function(e){
-    return e.ts && Math.abs(e.ts - Date.now()) < 5000; }) : -1;
+  var a = stats[S.variant], w = lastWin || { tier:1, head:"Congratulations!", lines:[] };
+  sfx(w.tier >= 3 ? "win3" : w.tier === 2 ? "win2" : "win");
+  var bn = document.getElementById("banner");
+  bn.setAttribute("data-tier", w.tier);
+  bn.querySelector("h1").textContent = w.head;
+  var tag = document.getElementById("wintag");
+  tag.innerHTML = ""; tag.hidden = !w.lines.length;
+  w.lines.forEach(function(t){ var d = document.createElement("div"); d.textContent = t; tag.appendChild(d); });
+  var rank = -1;
   document.getElementById("winmeta").textContent =
     "Deal #" + S.seed + " \u00b7 " + (S.daily ? "daily, " : "") + LV().name
     + (S.scoring !== "room" && S.scoring ? ", " + SCORING[S.scoring].name + " scoring" : "")
@@ -3036,12 +3157,12 @@ function onWin(){
         ? " \u00b7 daily streak of " + ((a.daily && a.daily.streak) || 0)
           + (a.daily && a.daily.best === liveScore() ? ", your best daily yet" : "")
         : S.assisted
-          ? " \u00b7 assisted, streak untouched"
-          : " \u00b7 streak of " + a.streak + (a.best === elapsed ? ", new best time" : ""));
+          ? " \u00b7 streak untouched"
+          : " \u00b7 streak of " + a.streak);
   var br = [["Cards home", cardsHome() * 10],
-            ["Completed", 250],
-            ["Speed", Math.max(0, 700 - elapsed * 2)],
-            ["Tight play", Math.max(0, (250 - S.moves) * 2)]];
+            ["Hand won", WIN_PTS],
+            ["Efficient play", effBonus(S.moves)],
+            ["Time", timeBonus(elapsed)]];
   if(S.scoring === "classic"){
     var pen = Math.min(S.pts || 0, 2 * Math.floor(elapsed / 10));
     br = [["Moves", S.pts || 0], ["Time", -pen], ["Bonus for speed", elapsed > 30 ? Math.round(700000 / elapsed) : 0]];
@@ -3051,8 +3172,11 @@ function onWin(){
   if(S.scoring !== "room" && S.scoring){ /* no Jokers, hints or level multiplier in these */ } else {
   if(S.jokersUsed) br.push(["Jokers \u00d7" + S.jokersUsed, -S.jokersUsed * JOKER_COST]);
   if(S.hintsUsed) br.push(["Hints \u00d7" + S.hintsUsed, -S.hintsUsed * hintCost()]);
-  if(LV().mult !== 1) br.push([LV().name + " \u00d7" + LV().mult, liveScore() - rawScore()]);
+  if(S.undosUsed) br.push(["Undos \u00d7" + S.undosUsed, -S.undosUsed * UNDO_COST]);
+  if(scoreMult() !== 1) br.push([(S.wOpt ? "Rules and winnable deal" : "Rules played") + " \u00d7" + (Math.round(scoreMult() * 1000) / 1000), liveScore() - Math.max(0, rawScore())]);
   }
+  var sum = br.reduce(function(t, r){ return t + r[1]; }, 0);
+  if(sum !== liveScore()) br.push(["A score never goes below zero", liveScore() - sum]);
   document.getElementById("winscore").textContent = liveScore();
   document.getElementById("winbreak").innerHTML = br.map(function(r){
     return '<span>' + r[0] + '</span><b' + (r[1] < 0 ? ' class="neg"' : '') + '>'
@@ -3060,12 +3184,13 @@ function onWin(){
   }).join("");
   document.getElementById("winlayer").hidden = false;
   document.getElementById("banner").hidden = false;
-  if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) startBounce();
+  if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) startBounce(w.tier);
 }
 function stopBounce(){
   if(braf) cancelAnimationFrame(braf);
   if(spawnTimer) clearInterval(spawnTimer);
   braf = null; spawnTimer = null; bcards = [];
+  confetti = []; confT.forEach(clearTimeout); confT = [];
   var cv = document.getElementById("bounce"), ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
 }
@@ -3094,7 +3219,20 @@ function drawBCard(ctx, x, y, id){
   ctx.font = (w*0.34) + "px serif";
   ctx.fillText(SUIT_G[s], x + w*0.09, y + h*0.30);
 }
-function startBounce(){
+/* Confetti rides on the same canvas as the bouncing cards, behind the banner,
+   so it can never cover a button; the number of pieces is fixed in advance and
+   one tap anywhere clears it. */
+var confetti = [], CONF_COL = ["#ffd45c", "#f6f1e2", "#e0483e", "#3f8fd6", "#49b36f"], confT = [];
+function burst(W, H, n, gold){
+  var i, a, v;
+  for(i=0;i<n && confetti.length < 260;i++){
+    a = -Math.PI/2 + (Math.random() - 0.5) * 2.2; v = 5 + Math.random() * 9;
+    confetti.push({ x:W * (0.2 + Math.random() * 0.6), y:H * 0.42, vx:Math.cos(a) * v, vy:Math.sin(a) * v,
+                    r:Math.random() * 6.28, vr:(Math.random() - 0.5) * 0.4, w:5 + Math.random() * 6, h:8 + Math.random() * 8,
+                    c:gold ? (Math.random() < 0.7 ? "#ffd45c" : "#fff3c4") : CONF_COL[i % CONF_COL.length], life:150 + Math.random() * 60 });
+  }
+}
+function startBounce(tier){
   var cv = document.getElementById("bounce"), ctx = cv.getContext("2d");
   var dpr = Math.min(2, window.devicePixelRatio || 1);
   var W = board.clientWidth, H = board.clientHeight;
@@ -3124,7 +3262,25 @@ function startBounce(){
       if(b.x > -geo.cw*2 && b.x < W + geo.cw*2) keep.push(b);
     }
     bcards = keep;
+    var kc = [], q;
+    for(j=0;j<confetti.length;j++){
+      q = confetti[j];
+      q.vy += 0.22; q.vx *= 0.992; q.x += q.vx; q.y += q.vy; q.r += q.vr; q.life--;
+      if(q.life <= 0 || q.y > H + 20) continue;
+      ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.r);
+      ctx.globalAlpha = Math.min(1, q.life / 40); ctx.fillStyle = q.c;
+      ctx.fillRect(-q.w/2, -q.h/2, q.w, q.h * Math.abs(Math.cos(q.r * 1.7)));
+      ctx.restore(); kc.push(q);
+    }
+    confetti = kc;
     braf = requestAnimationFrame(frame);
+  }
+  confetti = []; confT.forEach(clearTimeout); confT = [];
+  if(tier === 2) burst(W, H, 90, false);
+  if(tier >= 3){
+    burst(W, H, 110, true);
+    confT.push(setTimeout(function(){ burst(W, H, 80, true); }, 600));
+    confT.push(setTimeout(function(){ burst(W, H, 70, false); }, 1250));
   }
   frame();
 }
@@ -3197,8 +3353,10 @@ function stockLabel(){
   if(mark && mark.textContent !== m) mark.textContent = m;
 }
 function replayDeal(){
+  /* the same cards again: a fair win, but knowing the deal is help, so it can
+     never take a place on a board or set a record */
   deal(S.variant, S.level, false, S.seed,
-       { daily:S.daily, dailyKey:S.dailyKey, verified:S.verified });
+       { daily:S.daily, dailyKey:S.dailyKey, verified:S.verified, replay:true });
 }
 /* A search for a winnable deal outlives the tap that started it. Every search
    carries the generation it was asked in; if the player has moved on since -
@@ -3237,6 +3395,8 @@ function deal(variant, level, keep, seed, opts){
     dealing = false;
     if(btn) btn.disabled = false;
     opts.verified = ok;
+    /* asked for by the switch, and actually proven: that promise is help */
+    opts.wOpt = ok && !lvOf(level).verify && !!prefs.winnable;
     startDeal(variant, level, sd, opts, keep);
     if(!ok) flash("This deal could not be verified as winnable in the time allowed \u2014 dealing it anyway.");
   });
@@ -3455,11 +3615,21 @@ function statRows(v, label){
   var a = stats[v];
   var finished = (a.won || 0) + (a.assisted || 0);
   var rate = a.played ? Math.round(finished / a.played * 100) : 0;
-  var top = a.top || [];
-  var rows = top.length
+  var rows = boardRows(a.top || [], "No clean wins yet.");
+  var jrows = (a.topJ && a.topJ.length) ? boardRows(a.topJ, "") : "";
+  var HEAD = '<table class="lb"><thead><tr><th></th><th>Score</th><th>Level</th><th>Time</th><th>Moves</th><th>Help</th><th>Deal</th></tr></thead><tbody>';
+  return statHead(v, label, a, rate)
+    + '<p class="sub" style="margin:0 0 4px">Your board \u2014 ten best clean wins</p>' + HEAD + rows + '</tbody></table>'
+    + (jrows ? '<p class="sub" style="margin:0 0 4px">Joker board \u2014 five best wins with a Joker</p>' + HEAD + jrows + '</tbody></table>' : '')
+    + otherTop(a.topClassic, "Classic scoring") + otherTop(a.topVegas, "Vegas scoring");
+}
+function boardRows(top, empty){
+  return top.length
     ? top.map(function(e, i){
         var marks = (e.j ? '<span title="Jokers">J\u00d7' + e.j + '</span> ' : '')
-                  + (e.h ? '<span title="Hints">H\u00d7' + e.h + '</span>' : '');
+                  + (e.h ? '<span title="Hints">H\u00d7' + e.h + '</span> ' : '')
+                  + (e.u ? '<span title="Undos">U\u00d7' + e.u + '</span> ' : '')
+                  + (e.w ? '<span title="Winnable-only deal">W</span>' : '');
         /* an entry written by Version 8 carries no level; Standard is what
            Version 8's rules actually were, so that is what it is shown as */
         var lv = LEVELS[e.lv] ? e.lv : "standard";
@@ -3471,7 +3641,9 @@ function statRows(v, label){
           + '<td class="dim">' + (marks || "clean") + '</td>'
           + '<td class="dim cdeal">#' + (e.d || "\u2014") + '</td></tr>';
       }).join("")
-    : '<tr><td colspan="7" class="empty">No completed games yet.</td></tr>';
+    : '<tr><td colspan="7" class="empty">' + empty + '</td></tr>';
+}
+function statHead(v, label, a, rate){
   return '<h2 style="font-size:17px;margin-top:14px">' + label + '</h2>'
     + '<div class="statgrid">'
     + cell("Games played", a.played) + cell("Clean wins", a.won)
@@ -3480,10 +3652,7 @@ function statRows(v, label){
     + cell("Won with a Joker", a.assisted || 0) + cell("Best moves", a.bestMoves || "—")
     + cell("Daily days won", (a.daily && a.daily.won) || 0)
     + cell("Daily streak", (a.daily && a.daily.streak) || 0, true)
-    + '</div>'
-    + '<table class="lb"><thead><tr><th></th><th>Score</th><th>Level</th><th>Time</th><th>Moves</th>'
-    + '<th>Help</th><th>Deal</th></tr></thead><tbody>' + rows + '</tbody></table>'
-    + otherTop(a.topClassic, "Classic scoring") + otherTop(a.topVegas, "Vegas scoring");
+    + '</div>';
 }
 function otherTop(list, label){
   if(!list || !list.length) return "";
@@ -3565,14 +3734,14 @@ function openTheme(){
     this.classList.add("on");
   };
 }
-var VERSION = "25";
+var VERSION = "26";
 function openSettings(){
   var H = function(t){ return '<b class="sgh">' + t + '</b>'; };
   var seg = function(key, opts){
     return '<div class="seg" data-key="' + key + '">' + opts.map(function(o){
       return '<button data-val="' + o[0] + '"' + (String(prefs[key]) === String(o[0]) ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join("") + '</div>';
   };
-  var html = '<h2>Settings</h2><p class="sub">Remembered on this device. Version ' + VERSION + '.</p>'
+  var html = '<h2>Settings</h2><p class="sub ver" id="verLine">Card Room Solitaire \u00b7 Version ' + VERSION + '</p><p class="sub">Your choices are remembered on this device.</p>'
     + H("Card speed") + seg("speed", SPEEDS.map(function(x){ return [x.id, x.name]; }))
     + H("Tap a card") + seg("tap", [[true, "Moves it"], [false, "Shows where it can go"]])
     + '<p class="sgn">Holding a card always shows where it can go. Dragging always works.</p>'
@@ -3645,7 +3814,7 @@ function loadRecordCode(code){
   }catch(e){ return { ok:false }; }
 }
 function openRecord(){
-  openSheet('<h2>The record</h2><p class="sub">Top five by multiplied score, so a Hard run out-ranks an equivalent Easy one. Saved on this device along with whichever deal is in progress, and synced to your Claude account when you play inside Claude. You are on deal #' + S.seed + ' at ' + LV().name + (S.daily ? ", today\u2019s daily" : "") + (S.verified ? ", proven winnable" : "") + '.</p>'
+  openSheet('<h2>The record</h2><p class="sub">Scored for skill: few moves and no help beat a fast finish. Saved on this device along with whichever deal is in progress, and synced to your Claude account when you play inside Claude. You are on deal #' + S.seed + ' at ' + LV().name + (S.daily ? ", today\u2019s daily" : "") + (S.verified ? ", proven winnable" : "") + '.</p>'
     + statRows("klondike", "Klondike") + statRows("freecell", "FreeCell")
     + '<div class="rowbtns"><button class="btn" data-close>Close</button></div>');
 }
@@ -3671,11 +3840,18 @@ function openHelp(){
     + '<li>Foundations are locked to a suit — the marked pile is the only one that takes that suit.</li>'
     + '<li>Keys: <b>U</b> undo \u00b7 <b>H</b> hint \u00b7 <b>N</b> new deal \u00b7 <b>Space</b> turn the stock \u00b7 <b>Esc</b> close a panel or cancel a choice.</li>'
     + '</ul>'
+    + '<b>Scoring</b><ul>'
+    + '<li>Card Room scoring rewards skill. A win is worth 1,000. Playing it in few moves adds up to 500 (5 for every move under 220). Time is only a tiebreaker: up to 200, gone after ten minutes.</li>'
+    + '<li>Help costs points: 250 for each Joker, 40 for each hint, 5 for each undo, and a tenth off the score of a Standard or Hard hand that the Winnable-only switch proved winnable. Easy hands are always proven and already score \u00d70.75.</li>'
+    + '<li>Harder rules multiply the score: turning three cards \u00d71.25, limited trips through the stock \u00d71.2, Easy \u00d70.75.</li>'
+    + '<li>Your ten best clean wins make the board. Wins with a Joker have a board of their own. Only the first play of a deal can take a place; a replayed deal still counts as a win.</li>'
+    + '<li>Classic and Vegas scoring, under Settings, are the traditional tables and keep their own lists.</li>'
+    + '</ul>'
     + '<b>Difficulty</b><ul>'
     + '<li>Three levels, chosen from the button in the top bar. A level is fixed for the hand it starts, so switching deals a fresh one.</li>'
-    + '<li><b>Easy</b> \u2014 Klondike turns 1 with unlimited redeals; FreeCell moves runs without a carry limit. Hints cost 8, score \u00d70.75. Every Easy deal is searched for a winning line before it is dealt.</li>'
-    + '<li><b>Standard</b> \u2014 the rules this game shipped with. Turn 1, unlimited redeals, four free cells, hints cost 15, score \u00d71.</li>'
-    + '<li><b>Hard</b> \u2014 Klondike turns 3 and allows two redeals only; FreeCell drops to three cells. Hints cost 30, score \u00d71.5.</li>'
+    + '<li><b>Easy</b> \u2014 Klondike turns 1 with unlimited redeals; FreeCell moves runs without a carry limit. Score \u00d70.75. Every Easy deal is searched for a winning line before it is dealt.</li>'
+    + '<li><b>Standard</b> \u2014 the rules this game shipped with. Turn 1, unlimited redeals, four free cells, score \u00d71.</li>'
+    + '<li><b>Hard</b> \u2014 Klondike turns 3 and allows two redeals only; FreeCell drops to three cells. Score \u00d71.5.</li>'
     + '<li>On Easy, if six candidate deals go by without a winning line being found in the time allowed, the game says so plainly rather than pretending the search succeeded.</li>'
     + '</ul>'
     + '<b>The daily deal</b><ul>'
@@ -3694,12 +3870,6 @@ function openHelp(){
     + '<li>If no legal move remains the game says so, and offers undo, a Joker, or a fresh deal.</li>'
     + '<li>Short of that, if you go right round the stock twice without playing a card, it says that too — and <b>Hint</b> will tell you on demand.</li>'
     + '<li>In Klondike it only calls a dead end after a full trip through the stock finds nothing playable.</li>'
-    + '</ul>'
-    + '<b>Score</b><ul>'
-    + '<li>Ten points a card home, 250 for completing the deal, then a speed bonus that decays with the clock and a bonus for finishing in fewer moves.</li>'
-    + '<li>Each Joker you bring into play costs 150, each hint costs 8, 15 or 30 by level. Moving a Joker you have already placed is free. Undo gives a Joker back, but a hint stays paid for \u2014 you cannot un-see it.</li>'
-    + '<li>The whole score, penalties included, is multiplied by the level \u2014 \u00d70.75 Easy, \u00d71 Standard, \u00d71.5 Hard \u2014 and the rail shows the multiplied figure from the first move.</li>'
-    + '<li>Your best five completed games are kept per game, with the deal number, so you can go back and try to beat yourself.</li>'
     + '</ul>'
     + '<b>Deal numbers</b><ul>'
     + '<li>Every deal has a number. <b>Replay deal</b> deals that exact hand again, from the win screen or when you get stuck.</li>'
