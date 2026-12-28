@@ -199,6 +199,34 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
 .card.tight .eix b{font-size:calc(var(--cw)*.285)}
 .card.tight .eix .sv{width:calc(var(--cw)*.22);height:calc(var(--cw)*.22)}
 .ebig{position:absolute;right:calc(var(--cw)*.09);bottom:calc(var(--ch)*.07);width:calc(var(--cw)*.56);height:calc(var(--cw)*.56)}
+
+/* ---- Heritage deck: pictures under the game's own rank and suit ---- */
+.face.hface{background:#fdf8eb;overflow:hidden}
+.hface.red{color:#971722} .hface.blk{color:#191815}
+.hface .hart{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.hface .hfr,.hface .hdv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:2}
+.hface .eix{z-index:3;filter:drop-shadow(0 0 calc(var(--cw)*.02) #fdf8eb) drop-shadow(0 0 calc(var(--cw)*.02) #fdf8eb)}
+.hface .ebig{z-index:1}
+/* an open face card: the picture runs under the corner, so the suit sits under a smaller rank, in the clear strip down the left edge */
+.card:not(.cov) .hface.court .eix:not(.hjk){flex-direction:column;align-items:center;gap:calc(var(--cw)*.015);top:calc(var(--ch)*.03)}
+.card:not(.cov) .hface.court .eix:not(.hjk) b{font-size:calc(var(--cw)*.32);line-height:.86}
+.card:not(.cov) .hface.court .eix:not(.hjk) .sv{width:calc(var(--cw)*.215);height:calc(var(--cw)*.215)}
+.card:not(.cov) .hface.court .eix.hjk b{font-size:calc(var(--cw)*.15)}
+.hface .eix.hjk b{font-size:calc(var(--cw)*.19);letter-spacing:.02em}
+.card.tight .hface .eix.hjk b{font-size:calc(var(--cw)*.17)}
+.card.cov .hface .hart,.card.cov .hface .hdv{visibility:hidden}
+:root[data-face="heritage"]:not([data-back]) .card .back{background:#143a2c url("assets/heritage/back.webp") center/100% 100% no-repeat;box-shadow:0 1px 2px rgba(0,0,0,.4), 0 2px 5px rgba(0,0,0,.2), inset 0 0 0 max(1px,calc(var(--cw)*.02)) #94651f}
+:root[data-face="heritage"]:not([data-back]) .card.buried .back{box-shadow:inset 0 0 0 max(1px,calc(var(--cw)*.02)) #94651f}
+:root[data-deck="four"] .hface.s2{color:#1556b0}
+:root[data-deck="four"] .hface.s3{color:#17722f}
+/* draw three: a card under the top of the waste shows a narrow strip, so its rank and suit stack inside that strip */
+.card.wcov .eix,.card.wcov .hface.court .eix:not(.hjk){flex-direction:column;align-items:center;gap:calc(var(--cw)*.01);left:calc(var(--cw)*.035);right:auto;top:calc(var(--ch)*.03)}
+.card.wcov.wr .eix,.card.wcov.wr .hface.court .eix:not(.hjk){left:auto;right:calc(var(--cw)*.035)}
+.card.wcov .eix b,.card.wcov .hface.court .eix:not(.hjk) b{font-size:calc(var(--cw)*.25);line-height:.9}
+.card.wcov .ten .eix b{font-size:calc(var(--cw)*.21)}
+.card.wcov .eix .sv,.card.wcov .hface.court .eix:not(.hjk) .sv{width:calc(var(--cw)*.17);height:calc(var(--cw)*.17)}
+.card.wcov .ebig,.card.wcov .ecrt{visibility:hidden}
+:root[data-face="heritage"] .jmark{display:none}
 .ecrt{position:absolute;left:22%;right:22%;top:31%;bottom:4%}
 .ecrt svg{width:100%;height:100%;display:block}
 .face.cface{background:linear-gradient(172deg,#ffffff 0%,#fdfcf8 60%,#f3efe4 100%)}
@@ -1856,7 +1884,86 @@ function defaultHintLine(){
    and double-ended courts. The corner rank is drawn as large as the pips
    allow, because in a stacked column the corner is all that shows. The
    earlier faces are kept below as faceLegacy, so going back is one line. */
-var FACE = "easy", PIPSTYLE = "one";      /* "one": large corner + one big suit; "true": small corner + real pip layout */
+var FACE = "easy", PIPSTYLE = "one";
+/* The Heritage deck is eighteen pictures kept beside the game. The game still
+   draws every rank and suit itself; a picture is decoration underneath. The
+   deck is only worn once all eighteen are known to be on this device, and if
+   one ever fails to arrive the table goes back to the easy-read deck. */
+var HDIR = "assets/heritage/", HOKKEY = "cardroom-heritage-ok", HIMG = {}, HSPR = {}, hState = "idle", hGen = 0, HWAIT = 6000;
+var HKEYS = ["AS","AH","AD","AC","JS","JH","JD","JC","QS","QH","QD","QC","KS","KH","KD","KC","joker","back"];
+var HSYM = '<svg id="hsyms" width="0" height="0" style="position:absolute" aria-hidden="true">'
+  + '<symbol id="hframe" viewBox="0 0 600 880" preserveAspectRatio="none"><g fill="none">'
+  + '<rect x="7" y="7" width="586" height="866" rx="33" stroke="#94651f" stroke-width="12"/>'
+  + '<rect x="20" y="20" width="560" height="840" rx="26" stroke="#be9447" stroke-width="4"/>'
+  + '<g id="hcorner" stroke="#94651f" stroke-width="7" stroke-linecap="round"><path d="M500 66 C500 24 566 24 566 66 C566 91 542 101 527 83 C516 69 535 53 547 68 M468 60 C468 27 535 27 535 60 M550 108 V154"/></g>'
+  + '<use href="#hcorner" transform="rotate(180 300 440)"/></g></symbol>'
+  + '<symbol id="hdivider" viewBox="0 0 600 880" preserveAspectRatio="none">'
+  + '<rect x="32" y="426" width="536" height="28" rx="10" fill="#a5752e" stroke="#765118" stroke-width="4"/>'
+  + '<path d="M44 437 H556" fill="none" stroke="#e0bc70" stroke-width="4" stroke-linecap="round"/></symbol></svg>';
+function hKey(id){
+  if(isJokerCard(id)) return "joker";
+  var e = eff(id), s = Math.floor(e / 13), r = (e % 13) + 1;
+  return r === 1 ? "A" + "SHDC".charAt(s) : r >= 11 ? "JQK".charAt(r - 11) + "SHDC".charAt(s) : "";
+}
+function setFace(f){
+  if(FACE === f) return;
+  FACE = f; HSPR = {};
+  applyLooks();
+  for(var id=0; id<NC; id++) if(cardEl[id]) paintCard(id);
+}
+function heritageFail(){
+  if(hState === "failed") return;
+  hState = "failed"; hGen++;
+  try{ localStorage.removeItem(HOKKEY); }catch(e){}
+  setFace("easy"); hStatusShow();
+  try{ flash("The Heritage pictures could not be loaded \u2014 showing the easy-read cards."); }catch(e){}
+}
+function loadHeritage(){
+  var known = false;
+  try{ known = localStorage.getItem(HOKKEY) === VERSION; }catch(e){}
+  if(known) setFace("heritage");
+  if(hState === "loading") return;
+  hState = "loading";
+  var left = HKEYS.length, gen = ++hGen;
+  HKEYS.forEach(function(k){
+    var im = new Image();
+    im.onload = function(){
+      if(gen !== hGen) return;
+      if(!im.naturalWidth){ heritageFail(); return; }
+      if(--left === 0){
+        hState = "ready";
+        try{ localStorage.setItem(HOKKEY, VERSION); }catch(e){}
+        if(prefs.cards !== "easy") setFace("heritage");
+        hStatusShow();
+      }
+    };
+    im.onerror = function(){ if(gen === hGen) heritageFail(); };
+    HIMG[k] = im; im.src = HDIR + k + ".webp";
+  });
+  /* pictures already on show that neither arrive nor fail would leave face cards with an empty middle */
+  if(known) setTimeout(function(){ if(gen === hGen && hState === "loading") heritageFail(); }, HWAIT);
+}
+function applyCards(){
+  if(prefs.cards === "easy") setFace("easy");
+  else if(hState === "ready") setFace("heritage");
+  else loadHeritage();
+  hStatusShow();
+}
+/* Settings says plainly when Heritage is chosen but its pictures did not arrive */
+function hStatusText(){
+  return prefs.cards !== "easy" && hState === "failed" ? "The Heritage pictures could not be loaded, so the easy-read cards are showing. Tap Heritage to try again." : "";
+}
+function hStatusShow(){ var e = document.getElementById("hStatus"); if(e) e.textContent = hStatusText(); }
+function hSprite(key, w, h){
+  var im = HIMG[key];
+  if(!im || !im.complete || !im.naturalWidth) return null;
+  var k = key + ":" + Math.round(w);
+  if(HSPR[k]) return HSPR[k];
+  var d = Math.min(2, window.devicePixelRatio || 1), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * d)); c.height = Math.max(1, Math.round(h * d));
+  c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+  return (HSPR[k] = c);
+}      /* "one": large corner + one big suit; "true": small corner + real pip layout */
 function courtClassic(rank, s){
   var red = isRed(s), main = red ? "#c4161c" : "#1d3f94", alt = red ? "#1d3f94" : "#c4161c";
   var gold = "#f2c12e", skin = "#fbe2c6", ink = "#1a1a1a", hair = rank === 13 ? "#e9e4d6" : gold;
@@ -1923,7 +2030,16 @@ function faceEasy(id){
   var mid = r >= 11 ? '<div class="ecrt">' + courtClassic(r, s) + '</div>' : suitSVG(s, "ebig");
   return '<div class="face eface ' + k + " s" + s + (r === 10 ? " ten" : "") + '"><div class="eix"><b>' + RANK_S[r] + '</b>' + suitSVG(s) + '</div>' + mid + '</div>';
 }
+function faceHeritage(id){
+  var key = hKey(id), fr = '<svg class="hfr" aria-hidden="true"><use href="#hframe"/></svg>', dv = '<svg class="hdv" aria-hidden="true"><use href="#hdivider"/></svg>';
+  var art = key ? '<img class="hart" alt="" draggable="false" src="' + HDIR + key + '.webp">' : "";
+  if(isJokerCard(id)) return '<div class="face hface blk court">' + art + dv + fr + '<div class="eix hjk"><b>JOKER</b></div></div>';
+  var e = eff(id), s = Math.floor(e / 13), r = (e % 13) + 1, k = isRed(s) ? "red" : "blk";
+  var mid = key ? art + (r >= 11 ? dv : "") : suitSVG(s, "ebig");
+  return '<div class="face hface ' + k + " s" + s + (r === 10 ? " ten" : "") + (r >= 11 ? " court" : "") + '">' + mid + fr + '<div class="eix"><b>' + RANK_S[r] + '</b>' + suitSVG(s) + '</div></div>';
+}
 function faceHTML(id){
+  if(FACE === "heritage") return faceHeritage(id);
   if(FACE === "easy" && !isJokerCard(id)) return faceEasy(id);
   if(FACE === "classic" && !isJokerCard(id)) return faceClassic(id);
   return faceLegacy(id);
@@ -1971,6 +2087,7 @@ function buildCards(){
     frag.appendChild(el);
   }
   board.appendChild(frag);
+  if(!document.getElementById("hsyms")) document.body.insertAdjacentHTML("beforeend", HSYM);
 }
 
 var slotEl = {};
@@ -2007,7 +2124,7 @@ function buildSlots(){
    fixed 0.46s is kept as "Relaxed" for anyone who preferred it. */
 var PKEY = "cardroom.prefs.v1";
 var prefs = { speed:"normal", tap:true, left:false, draw:0, scoring:"room", winnable:false,
-              sound:true, haptic:true, back:"auto", deck:"two", jokers:true };
+              sound:true, haptic:true, back:"auto", deck:"two", jokers:true, cards:"heritage" };
 var SPEEDS = [
   { id:"relaxed", name:"Relaxed", note:"The original pace",            icon:"\u25b8" },
   { id:"normal",  name:"Normal",  note:"Quick, and you can still follow it", icon:"\u25b8\u25b8" },
@@ -2023,13 +2140,15 @@ function loadPrefs(){
                                        prefs.scoring = /^(classic|vegas)$/.test(o.scoring) ? o.scoring : "room";
                                        prefs.sound = o.sound !== false; prefs.haptic = o.haptic !== false; prefs.jokers = o.jokers !== false;
                                        prefs.back = /^(red|blue|green|black|wine)$/.test(o.back) ? o.back : "auto";
-                                       prefs.deck = o.deck === "four" ? "four" : "two"; } }catch(e){}
+                                       prefs.deck = o.deck === "four" ? "four" : "two";
+                                       prefs.cards = o.cards === "easy" ? "easy" : "heritage"; } }catch(e){}
   applySpeed(); applyLooks();
 }
 function applyLooks(){
   var r = document.documentElement;
   if(prefs.back === "auto") r.removeAttribute("data-back"); else r.setAttribute("data-back", prefs.back);
   if(prefs.deck === "four") r.setAttribute("data-deck", "four"); else r.removeAttribute("data-deck");
+  r.setAttribute("data-face", FACE);
 }
 
 /* ============ sound and touch feedback ============
@@ -2305,8 +2424,8 @@ function render(){
       }
       /* when the visible strip is too short for rank over suit, the corner
          switches to rank beside suit, which needs half the height */
-      var tight = pile.length > 1 && fu * scale < geo.ch * (FACE === "easy" ? 0.33 : 0.43);
-      for(i=0;i<pile.length;i++){ if(tight) cardEl[pile[i]].classList.add("tight"); else cardEl[pile[i]].classList.remove("tight"); }
+      var tight = pile.length > 1 && fu * scale < geo.ch * (FACE !== "classic" ? 0.33 : 0.43);
+      for(i=0;i<pile.length;i++){ cardEl[pile[i]].classList.toggle("cov", i < pile.length - 1); if(tight) cardEl[pile[i]].classList.add("tight"); else cardEl[pile[i]].classList.remove("tight"); }
       ZONES.push({ pile:p, x:base.x, y:base.y, w:geo.cw, h:Math.max(geo.ch, (y - base.y) + geo.ch) });
     } else if(p === "waste"){
       var show = Math.min(S.draw, pile.length), wf = geo.cw * 0.30;
@@ -2314,6 +2433,8 @@ function render(){
         var rank = pile.length - 1 - i;
         var off = rank < show ? (show - 1 - rank) * wf : 0;
         place(pile[i], base.x + (prefs.left ? off : -off), base.y, z + i, p, i, rank >= show);
+        var wc = rank > 0 && rank < show, wel = cardEl[pile[i]];
+        wel.classList.toggle("wcov", wc); wel.classList.toggle("cov", wc); wel.classList.toggle("wr", wc && !prefs.left);
       }
     } else if(p === "stock"){
       for(i=0;i<pile.length;i++) place(pile[i], base.x + Math.min(i, 6) * 0.5, base.y - Math.min(i, 6) * 0.5, z + i, p, i, i < pile.length - 1);
@@ -2338,7 +2459,8 @@ function place(id, x, y, z, pile, idx, buried){
   /* thirteen cards in one spot were casting thirteen shadows, which piled up
      into a black halo round the waste and the foundations */
   if(buried) el.classList.add("buried"); else el.classList.remove("buried");
-  if(pile.charAt(0) !== "t") el.classList.remove("tight");
+  if(pile.charAt(0) !== "t"){ el.classList.remove("tight"); el.classList.remove("cov"); }
+  if(pile !== "waste"){ el.classList.remove("wcov"); el.classList.remove("wr"); }
   /* only a card changing pile is actually travelling; one shifting inside its
      own column is just re-fanning and must keep its resting layer */
   var moved = prevPile !== undefined && prevPile !== pile
@@ -2519,6 +2641,11 @@ function onMove(e){
       drag.els.push(el);
       drag.base.push({ x:POS[run[i]].x, y:POS[run[i]].y });
     }
+    /* the card left behind is open while the run is in the air, so it shows its picture */
+    if((drag.pile.charAt(0) === "t" || drag.pile === "waste") && drag.idx > 0 && cardEl[S.piles[drag.pile][drag.idx - 1]]){
+      var left = cardEl[S.piles[drag.pile][drag.idx - 1]].classList;
+      left.remove("cov"); left.remove("wcov"); left.remove("wr");
+    }
     clearHints();
   }
   drag.dx = dx; drag.dy = dy;
@@ -2619,14 +2746,14 @@ var COACH = {
     { t:"Columns build downward in alternating colours \u2014 a black 6 on a red 7. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
     { t:"A tap picks the best spot for you. To choose the spot yourself, hold the card for a moment, or drag it.", next:true },
     { t:"Stuck? A Joker stands in for any card. Tap JOKER and it takes the best open spot. Hold JOKER to choose the spot yourself.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
-    { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
+    { t:"Any card can go on a Joker, and you can pick it up again. Undo is unlimited, at 5 points a time. That is the whole game.", last:true }
   ],
   freecell: [
     { t:"This is FreeCell. Every card is face up. The aim is the same: all four suits onto the piles at the top right, Ace up to King.", next:true },
     { t:"Columns build downward in alternating colours. Tap the glowing card and it goes to the best place by itself.", glow:"hint", moves:2 },
     { t:"The four spaces at the top left are free cells. Each holds one card. A card with nowhere else to go parks there when you tap it \u2014 keep them empty when you can.", glow:"cells", next:true },
     { t:"Stuck? A Joker stands in for any card. Tap JOKER and it takes the best open spot. Hold JOKER to choose the spot yourself.", glow:"joker", done:function(){ return (S.jokersUsed || 0) > 0; } },
-    { t:"Any card can go on a Joker, and you can pick it up again. Undo is free and unlimited. That is the whole game.", last:true }
+    { t:"Any card can go on a Joker, and you can pick it up again. Undo is unlimited, at 5 points a time. That is the whole game.", last:true }
   ]
 };
 function startCoach(variant){
@@ -3322,6 +3449,18 @@ function drawBCard(ctx, x, y, id){
   ctx.fillStyle = "#f7f3e9";
   rrect(ctx, x, y, w, h, r); ctx.fill();
   ctx.strokeStyle = "rgba(23,25,27,.28)"; ctx.lineWidth = 1; ctx.stroke();
+  if(FACE === "heritage"){
+    ctx.fillStyle = "#fdf8eb"; rrect(ctx, x, y, w, h, r); ctx.fill();
+    ctx.strokeStyle = "#94651f"; ctx.lineWidth = Math.max(1, w*0.02); ctx.stroke();
+    var hk = hKey(id), sp = hk ? hSprite(hk, w, h) : null;
+    if(sp) ctx.drawImage(sp, x + w*0.04, y + h*0.03, w*0.92, h*0.94);
+    ctx.textBaseline = "top";
+    if(isJokerCard(id)){ ctx.fillStyle = "#191815"; ctx.font = "700 " + (w*0.17) + "px Archivo, sans-serif"; ctx.fillText("JOKER", x + w*0.09, y + h*0.05); return; }
+    ctx.fillStyle = prefs.deck === "four" && s === 2 ? "#1556b0" : prefs.deck === "four" && s === 3 ? "#17722f" : isRed(s) ? "#971722" : "#191815";
+    ctx.font = "700 " + (w*0.26) + "px Archivo, sans-serif"; ctx.fillText(RANK_S[rk], x + w*0.09, y + h*0.04);
+    ctx.font = (w*0.26) + "px serif"; ctx.fillText(SUIT_G[s], x + w*(rk === 10 ? 0.44 : 0.30), y + h*0.035);
+    return;
+  }
   if(isJokerCard(id)){          /* a Joker is a Joker here too */
     ctx.fillStyle = "#a9791c"; ctx.textBaseline = "top";
     ctx.font = "700 " + (w*0.17) + "px Archivo, sans-serif"; ctx.fillText("JOKER", x + w*0.09, y + h*0.05);
@@ -3918,12 +4057,12 @@ function openTheme(){
     this.classList.add("on");
   };
 }
-var VERSION = "27";
+var VERSION = "28";
 function openSettings(){
   var H = function(t){ return '<b class="sgh">' + t + '</b>'; };
   var seg = function(key, opts){
-    return '<div class="seg" data-key="' + key + '">' + opts.map(function(o){
-      return '<button data-val="' + o[0] + '"' + (String(prefs[key]) === String(o[0]) ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join("") + '</div>';
+    return '<div class="seg" role="group" data-key="' + key + '">' + opts.map(function(o){
+      return '<button data-val="' + o[0] + '" aria-pressed="' + (String(prefs[key]) === String(o[0])) + '"' + (String(prefs[key]) === String(o[0]) ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join("") + '</div>';
   };
   var html = '<h2>Settings</h2><p class="sub ver" id="verLine">Card Room Solitaire \u00b7 Version ' + VERSION + '</p><p class="sub">Your choices are remembered on this device.</p>'
     + H("Card speed") + seg("speed", SPEEDS.map(function(x){ return [x.id, x.name]; }))
@@ -3933,6 +4072,9 @@ function openSettings(){
     + H("Vibration") + seg("haptic", [[true, "On"], [false, "Off"]])
     + '<p class="sgn">Soft card sounds and a light tap you can feel. Vibration works on Android phones; iPhones do not allow it from a web game.</p>'
     + H("Layout") + seg("left", [[false, "Right-handed"], [true, "Left-handed"]])
+    + H("Cards") + seg("cards", [["heritage", "Heritage"], ["easy", "Easy-read"]])
+    + '<p class="sgn">Heritage is the illustrated deck. Its own back shows when Card backs is set to Table. Easy-read is the plain deck.</p>'
+    + '<p class="sgn" id="hStatus" role="status">' + hStatusText() + '</p>'
     + H("Card backs") + seg("back", [["auto", "Table"], ["red", "Red"], ["blue", "Blue"], ["green", "Green"], ["black", "Black"], ["wine", "Wine"]])
     + H("Suit colours") + seg("deck", [["two", "Red and black"], ["four", "Four colours"]])
     + '<p class="sgn">Four colours makes diamonds blue and clubs green so suits are easier to tell apart. The rules do not change: hearts and diamonds still count as red.</p>'
@@ -3953,15 +4095,17 @@ function openSettings(){
     + '<div class="rowbtns"><button class="btn gold" data-close>Done</button></div>';
   openSheet(html);
   var sheet = document.querySelector(".sheet:last-of-type");
-  var btns = sheet.querySelectorAll(".seg button"), i;
+  var btns = sheet.querySelectorAll(".seg button"), i, segs = sheet.querySelectorAll(".seg");
+  for(i=0;i<segs.length;i++){ var hd = segs[i].previousElementSibling; while(hd && !hd.classList.contains("sgh")) hd = hd.previousElementSibling; if(hd) segs[i].setAttribute("aria-label", hd.textContent); }
   for(i=0;i<btns.length;i++) btns[i].onclick = function(){
     var key = this.parentNode.dataset.key, v = this.dataset.val, sib = this.parentNode.children, j;
     if(v === "true") v = true; else if(v === "false") v = false; else if(key === "draw") v = +v;
     prefs[key] = v; savePrefs();
-    for(j=0;j<sib.length;j++) sib[j].classList.remove("on");
-    this.classList.add("on");
+    for(j=0;j<sib.length;j++){ sib[j].classList.remove("on"); sib[j].setAttribute("aria-pressed", "false"); }
+    this.classList.add("on"); this.setAttribute("aria-pressed", "true");
     if(key === "left"){ noFly = true; layout(); render(); noFly = false; }
     if(key === "back" || key === "deck") applyLooks();
+    if(key === "cards") applyCards();
     if(key === "sound" && v) sfx("home", 4);
     if(key === "haptic" && v && navigator.vibrate){ try{ navigator.vibrate(12); }catch(e){} }
   };
@@ -4153,7 +4297,7 @@ function welcome(resumed){
     + '<li><b>Tap</b> a card and it goes to the best legal spot.</li>'
     + '<li><b>Hold</b> a card for a moment and every legal spot lights up \u2014 tap the one you want.</li>'
     + '<li><b>Drag</b> a card, or a whole run, anywhere it is allowed to go.</li>'
-    + '</ul>Undo is free and unlimited. New to solitaire, or to the Joker? The guided hand takes about a minute.</div>'
+    + '</ul>Undo is unlimited and costs 5 points. New to solitaire, or to the Joker? The guided hand takes about a minute.</div>'
     + '<div class="rowbtns"><button class="btn" data-close>I know solitaire</button><button class="btn gold" id="wGuide">Show me how</button></div>');
   var ws = document.querySelector(".sheet:last-of-type");
   if(ws) ws.querySelector("#wGuide").onclick = function(){ startCoach("klondike"); };
@@ -4162,6 +4306,7 @@ function boot(){
   armBack();
   loadFelt(); loadPrefs(); loadLevelPref(); loadStats(); loadGames();
   buildCards();
+  applyCards();
   var g = null, ks = ["klondike","freecell"], gi, c;
   for(gi=0; gi<ks.length; gi++){
     c = games[ks[gi]];
